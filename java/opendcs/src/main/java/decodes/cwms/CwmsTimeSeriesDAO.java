@@ -1048,10 +1048,13 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
         boolean missingValue = rs.wasNull() || Double.isInfinite(value);
         long lf = rs.getLong(3);
-        int f =    CwmsFlags.cwmsQuality2flag(lf);
-        if (missingValue || (f & CwmsFlags.VALIDITY_MISSING) != 0)
+        int f = CwmsFlags.cwmsQuality2flag(lf);
+        // It's not common sometimes we flag values as missing but leave the value.
+        // So here we only set the value or otherwise manipulate it if it never existed.
+        // additionally the CwmsFlags will set the appropriate missing if required.
+        if (missingValue)
         {
-            f |= IFlags.IS_MISSING;
+            value = Double.NEGATIVE_INFINITY;
         }
 
         TimedVariable tv = new TimedVariable(value);

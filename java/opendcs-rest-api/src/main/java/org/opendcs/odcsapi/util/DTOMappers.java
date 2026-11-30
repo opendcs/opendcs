@@ -25,6 +25,13 @@ import org.opendcs.odcsapi.beans.ApiTimeSeriesData;
 import org.opendcs.odcsapi.beans.ApiTimeSeriesIdentifier;
 import org.opendcs.odcsapi.beans.ApiTimeSeriesValue;
 
+/**
+ * NOTE: anyone reading this and thinking about various updates.
+ * Consider if this should move to an "OpenDcsOperations" construct.
+ * This either assumes how things work or has to know about each implementation.. which we don't want.
+ * There is definitely going to be behavior in this that is implementation specific.
+ * DTOMappers
+ */
 public final class DTOMappers
 {
 	private DTOMappers()
@@ -47,13 +54,23 @@ public final class DTOMappers
 		return ret;
 	}
 
+	/**
+	 * Map back from the API to a CTimeSeries object.
+	 * NOTE: at this time we assume Double.NEGATIVE_INFINITY is the "correct" missing
+	 * value marker. This will need to be updated. Either allowing null in TimedVariable
+	 * or passing the buck to the implementation.
+ 	 * @param atsd
+	 * @return
+	 */
 	public static CTimeSeries dataMap(ApiTimeSeriesData atsd)
 	{
 		var ret = new CTimeSeries(mapTsId(atsd.getTsid()));
 		ret.setUnitsAbbr(atsd.getUnits());
 		for (var value: atsd.getValues())
 		{
-			var sample = new TimedVariable(value.getSampleTime(), value.getValue(), (int)value.getFlags());
+			Double valueRaw = value.getValue();
+			valueRaw = valueRaw != null ? valueRaw : Double.NEGATIVE_INFINITY;
+			var sample = new TimedVariable(value.getSampleTime(), valueRaw, (int)value.getFlags());
 			ret.addSample(sample);
 		}
 		return ret;
