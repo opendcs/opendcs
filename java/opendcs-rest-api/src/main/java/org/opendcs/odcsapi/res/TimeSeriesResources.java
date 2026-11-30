@@ -93,7 +93,7 @@ public final class TimeSeriesResources extends OpenDcsResource
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
 
-	/** Orders parms by role name, comparing a trailing number by value so input2 comes before input10. */
+	/** Sorts parms by role name, with numbered roles in number order (input2 before input10). */
 	private static final Comparator<DbCompParm> ROLE_ORDER = Comparator
 			.comparing((DbCompParm p) -> withoutTrailingDigits(p.getRoleName()))
 			.thenComparingInt(p -> p.getRoleName().length())
@@ -962,11 +962,10 @@ public final class TimeSeriesResources extends OpenDcsResource
 					specified group, including members from sub-groups, attribute-based filters, \
 					and include/exclude/intersect relationships. \s
 
-					When computationid is also supplied, the result is instead the time series a run of \
-					that computation can be started from: each expanded member is transformed through the \
-					computation's first required input (in role order), and kept only if every required \
-					input resolves from it -- the same check a run makes before it starts. Members that \
-					lead to the same run are returned once. \s
+					When computationid is also supplied, each member is mapped through the computation's \
+					first required input (by role name), and the mapped time series is returned only if \
+					every required input exists for it. These are the time series the computation can be \
+					run for. Duplicates are removed. \s
 
 					Example URL: \s
 
@@ -987,9 +986,8 @@ public final class TimeSeriesResources extends OpenDcsResource
 			schema = @Schema(implementation = Long.class), example = "9")
 		@QueryParam("groupid") Long groupId,
 			@Parameter(description = """
-					Optional computation ID. When supplied, only the time series a run of \
-					this computation can be started from are returned, transformed through its \
-					first required input.""",
+					Optional computation ID. When supplied, returns the time series this \
+					computation can be run for instead of the raw group members.""",
 					schema = @Schema(implementation = Long.class))
 		@QueryParam("computationid") Long computationId)
 			throws WebAppException, DbException
@@ -1001,9 +999,9 @@ public final class TimeSeriesResources extends OpenDcsResource
 		try (TsGroupDAI dai = getLegacyTimeseriesDB().makeTsGroupDAO();
 			TimeSeriesDAI tsDai = getLegacyTimeseriesDB().makeTimeSeriesDAO())
 		{
-			// Read the group from the database, not the DAO's shared cache. A cached group keeps
-			// the sub-group objects it was first loaded with, so edits to a sub-group (or to the
-			// group itself on another server) wouldn't show up here for up to 20 minutes.
+			// Force a database read. The DAO's cache keeps a group with the sub-group objects it was
+			// first loaded with, so changes to a sub-group, or changes made by another program, can
+			// take up to 20 minutes to show up.
 			TsGroup group = dai.getTsGroupById(DbKey.createDbKey(groupId), true);
 			if (group == null)
 			{
@@ -1039,18 +1037,18 @@ public final class TimeSeriesResources extends OpenDcsResource
 	}
 
 	/**
-	 * A group's raw expansion is broader than what a computation can run for: it can span
-	 * datatypes, intervals and versions the computation's inputs don't use. Returns the time
-	 * series a manual run of {@code comp} can be started from, one per distinct run.
+	 * Returns the time series {@code comp} can be run for, from a group's members.
 	 *
-	 * <p>Each member is transformed through the computation's primary input into the trigger a run
-	 * would receive, and that trigger is kept only if every input the run requires resolves from it.
-	 * That is the same check {@link decodes.tsdb.DbCompResolver#makeConcrete} makes when the run
-	 * starts, so nothing offered here fails there with "Cannot create resolve computation".
+	 * <p>A group usually holds more than one computation can use: other datatypes, intervals and
+	 * versions. Each member is mapped through the primary input, and the result is kept only if
+	 * every required input exists for it. When a run starts,
+	 * {@link decodes.tsdb.DbCompResolver#makeConcrete} fails with "Cannot create resolve
+	 * computation" if a required input is missing, so those members are left out.
 	 *
-	 * <p>The primary input is the first required input in role order, not the first input the
-	 * database returns. An unused optional input usually names no datatype, so it maps every member
-	 * to itself and would offer the whole group.
+	 * <p>The primary input is the first required input by role name, not the first input in the
+	 * list. Parms are read from the database in no set order, and an unused optional input often
+	 * has no datatype. Mapping through it returns every member unchanged, which let the whole group
+	 * through (issue #2350).
 	 */
 	List<TimeSeriesIdentifier> runnableMembers(List<TimeSeriesIdentifier> expanded, DbComputation comp,
 			TimeSeriesDAI tsDai) throws DbIoException
@@ -1092,13 +1090,13 @@ public final class TimeSeriesResources extends OpenDcsResource
 		return runnable;
 	}
 
-	/** Same rule as {@code DbCompResolver.makeConcrete}: an input is required unless its _MISSING property is "ignore". */
+	/** An input is required unless its {@code <role>_MISSING} property is "ignore", as in {@code DbCompResolver.makeConcrete}. */
 	private static boolean isRequired(DbComputation comp, DbCompParm parm)
 	{
 		return !"ignore".equalsIgnoreCase(comp.getProperty(parm.getRoleName() + "_MISSING"));
 	}
 
-	/** Returns the role name without its trailing number, e.g. "input10" becomes "input". */
+	/** Role name without its number: "input10" becomes "input". */
 	private static String withoutTrailingDigits(String roleName)
 	{
 		int end = roleName.length();
@@ -1122,7 +1120,7 @@ public final class TimeSeriesResources extends OpenDcsResource
 		return true;
 	}
 
-	/** Transforms {@code tsid} through {@code parm}, or returns null when no such time series exists. */
+	/** Maps {@code tsid} through {@code parm}. Returns null if the result doesn't exist or {@code tsid} doesn't fit the parm. */
 	private TimeSeriesIdentifier transform(TimeSeriesIdentifier tsid, DbCompParm parm, TimeSeriesDAI tsDai)
 			throws DbIoException
 	{

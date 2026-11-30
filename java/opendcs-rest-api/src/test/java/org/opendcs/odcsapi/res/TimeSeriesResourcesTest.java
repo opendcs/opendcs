@@ -570,12 +570,7 @@ final class TimeSeriesResourcesTest
 		assertTrue(result.isEmpty());
 	}
 
-	/**
-	 * Issue #2350: the computation's unused optional inputs (no datatype) came back from the
-	 * database ahead of input1. An input with no datatype maps every member to itself, so the
-	 * whole group was offered, and picking a member the computation can't use failed the run
-	 * with "Cannot create resolve computation ... for role 'input1'".
-	 */
+	/** Issue #2350: an unused optional input (no datatype) read before input1 let the whole group through. */
 	@Test
 	void testRunnableMembersIgnoresUnusedOptionalInputReadFirst() throws Exception
 	{
@@ -600,8 +595,7 @@ final class TimeSeriesResourcesTest
 		fixture.input("input1", "Flow-BP1", false);
 		fixture.input("input2", "Flow-BP2", false);
 		fixture.input("input3", "Flow-MG1", true);
-		// Nolin has input1's series but not input2's, so a run there can't start. Neither site has
-		// input3's series, which is optional, so that doesn't rule either one out.
+		// Nolin is missing input2, so it's left out. Both sites are missing input3, but it's optional.
 		fixture.exists("Barren.Flow-BP1.Inst.0.0.comp", "Barren.Flow-BP2.Inst.0.0.comp",
 				"Nolin.Flow-BP1.Inst.0.0.comp");
 
@@ -649,10 +643,9 @@ final class TimeSeriesResourcesTest
 	}
 
 	/**
-	 * A group computation over CWMS-style identifiers. An input with a datatype swaps the
-	 * member's parameter for that datatype and version "comp"; one with no datatype leaves the
-	 * member as it is, like an unused input does. A result only exists if it was registered
-	 * with {@link #exists}.
+	 * Fakes the transform for CWMS ids. An input with a datatype maps a member to
+	 * site.datatype.Inst.0.0.comp, which exists only if passed to {@link #exists}. An input
+	 * without a datatype returns the member unchanged.
 	 */
 	private static final class GroupRunFixture
 	{
