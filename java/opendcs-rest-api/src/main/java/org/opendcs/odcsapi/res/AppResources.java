@@ -16,10 +16,12 @@
 package org.opendcs.odcsapi.res;
 
 import java.util.List;
+import java.util.Properties;
 
 import decodes.sql.DbKey;
 import decodes.tsdb.CompAppInfo;
 import decodes.tsdb.TsdbCompLock;
+import ilex.util.PropertiesUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -58,6 +60,7 @@ import org.opendcs.database.dai.LoadingAppDao;
 public final class AppResources extends OpenDcsResource
 {
 	private static final String NO_APP_FOUND = "No such app with ID: %s";
+	private static final String APP_TYPE_PROPERTY = "appType";
 	private static final WebAppException UNABLE_TO_GET_APP_DAO =
 		new WebAppException(Response.Status.INTERNAL_SERVER_ERROR.getStatusCode(),
 							"No Loading Application DAO available.");
@@ -225,17 +228,27 @@ public final class AppResources extends OpenDcsResource
 		ret.setLastModified(app.getLastModified());
 		ret.setProperties(app.getProperties());
 		ret.setManualEditApp(app.isManualEditingApp());
-		// The app type is stored as the "appType" property, and mapLoading()
-		// echoes it back both as the appType field and inside the properties
-		// map. The field is the one the editor exposes, so it has to win here:
-		// keying off the properties copy meant the stale value round-tripped by
-		// the client silently discarded the user's edit.
+		// The app type is stored as the "appType" property but exposed as its own
+		// field, so the field wins over any copy a client sends in properties.
+		// Without a field, a properties copy is kept for clients that only set it
+		// there.
 		String appType = app.getAppType();
 		if (appType != null && !appType.isEmpty())
 		{
-			ret.setProperty("appType", appType);
+			removeAppTypeProperty(ret.getProperties());
+			ret.setProperty(APP_TYPE_PROPERTY, appType);
 		}
 		return ret;
+	}
+
+	/**
+	 * Removes every key CompAppInfo.getAppType() could read the app type from.
+	 * It matches the name ignoring case and surrounding spaces, so a stray
+	 * "apptype" left beside "appType" could still be read as the app's type.
+	 */
+	private static void removeAppTypeProperty(Properties props)
+	{
+		props.keySet().removeIf(key -> APP_TYPE_PROPERTY.equalsIgnoreCase(key.toString().trim()));
 	}
 
 	@DELETE
@@ -499,7 +512,17 @@ public final class AppResources extends OpenDcsResource
 		ret.setLastModified(app.getLastModified());
 		ret.setManualEditingApp(app.getManualEditApp());
 		ret.setAppType(app.getAppType());
-		ret.setProperties(app.getProperties());
+		// appType is returned only as its own field. Echoing it in properties as
+		// well gave editors two controls for one value: deleting the property
+		// came back on save because the field rewrote it, and clearing the field
+		// was undone by the property copy (#2349).
+		Properties props = new Properties();
+		if (app.getProperties() != null)
+		{
+			PropertiesUtil.copyProps(props, app.getProperties());
+		}
+		removeAppTypeProperty(props);
+		ret.setProperties(props);
 		return ret;
 	}
 
