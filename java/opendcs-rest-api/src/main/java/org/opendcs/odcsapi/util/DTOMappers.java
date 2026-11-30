@@ -101,7 +101,8 @@ public final class DTOMappers
 	public static Date processSample(TimedVariable value, Date current, Date end,
 			List<ApiTimeSeriesValue> ret, IntFunction<String> flagRenderer)
 	{
-		double val = Double.parseDouble(value.valueString());
+		final var valString = value.valueString();
+		Double val = valString != null && !valString.isBlank() ? Double.parseDouble(valString) : null;
 		ApiTimeSeriesValue apiValue = new ApiTimeSeriesValue(value.getTime(), val, value.getFlags());
 		if (flagRenderer != null)
 		{
