@@ -551,10 +551,10 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
                     boolean received = firstEvent.await(10, TimeUnit.SECONDS);
                     // Longer time out because github actions are often a bit slow
                     // If not in a CI environment, assume user has sufficient resources.
-                    int timeout = System.getenv("CI") == null ? 100 : 300;
+                    final int timeout = System.getenv("CI") == null ? 100 : 600;
                     boolean completed = done.await(timeout, TimeUnit.SECONDS);
                     assertTrue(received, "Timed out waiting for SSE events");
-                    assertTrue(completed, "Timed out waiting for SSE completion");
+                    assertTrue(completed, "Timed out waiting for SSE completion. Waited " + timeout + " seconds.");
 
                     assertFalse(events.isEmpty(), "SSE did not receive any events");
                     InboundSseEvent event = events.getFirst();
