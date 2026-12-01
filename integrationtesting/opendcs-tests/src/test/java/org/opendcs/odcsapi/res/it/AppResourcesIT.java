@@ -15,6 +15,7 @@
 
 package org.opendcs.odcsapi.res.it;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -290,6 +291,95 @@ final class AppResourcesIT extends BaseApiIT
 		.assertThat()
 			.statusCode(is(Response.Status.NO_CONTENT.getStatusCode()))
 		;
+	}
+
+	@Test
+	void testDeletedPropertyStaysDeletedAndAppTypeIsNotAProperty()
+	{
+		// GET echoed appType inside properties, so the web UI showed
+		// it as a deletable property row that the App Type field restored on save.
+		Map<String, Object> newApp = new HashMap<>();
+		newApp.put("appName", "Property Delete App");
+		newApp.put("appType", "routingscheduler");
+		newApp.put("comment", "Deleting a property must stick");
+		newApp.put("manualEditingApp", false);
+		newApp.put("properties", Map.of("cwbi-app", "routingsched", "startCmd", "rs"));
+
+		Long newAppId = postApp(newApp).getLong("appId");
+		try
+		{
+			JsonPath stored = getApp(newAppId);
+			assertEquals("routingscheduler", stored.getString("appType"));
+			Map<String, Object> storedProps = stored.getMap("properties");
+			assertEquals(Map.of("cwbi-app", "routingsched", "startCmd", "rs"), storedProps);
+
+			// Mirror the editor: post back what GET returned, minus one property.
+			Map<String, Object> edited = new HashMap<>(stored.getMap(""));
+			Map<String, Object> editedProps = new HashMap<>(storedProps);
+			editedProps.remove("startCmd");
+			edited.put("properties", editedProps);
+			postApp(edited);
+
+			JsonPath saved = getApp(newAppId);
+			assertEquals("routingscheduler", saved.getString("appType"));
+			assertEquals(Map.of("cwbi-app", "routingsched"), saved.getMap("properties"));
+		}
+		finally
+		{
+			given()
+				.log().ifValidationFails(LogDetail.ALL, true)
+				.accept(MediaType.APPLICATION_JSON)
+				.queryParam("appid", newAppId)
+				.spec(authSpec)
+			.when()
+				.redirects().follow(true)
+				.redirects().max(3)
+				.delete("app")
+			.then()
+				.log().ifValidationFails(LogDetail.ALL, true)
+			.assertThat()
+				.statusCode(is(Response.Status.NO_CONTENT.getStatusCode()))
+			;
+		}
+	}
+
+	private JsonPath postApp(Map<String, Object> app)
+	{
+		return given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.contentType(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.body(app)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.post("app")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CREATED.getStatusCode()))
+			.extract()
+			.jsonPath();
+	}
+
+	private JsonPath getApp(Long id)
+	{
+		return given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.queryParam("appid", id)
+			.spec(authSpec)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.get("app")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.OK.getStatusCode()))
+			.extract()
+			.jsonPath();
 	}
 
 	@Test
