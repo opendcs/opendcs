@@ -25,6 +25,13 @@ import org.opendcs.odcsapi.beans.ApiTimeSeriesData;
 import org.opendcs.odcsapi.beans.ApiTimeSeriesIdentifier;
 import org.opendcs.odcsapi.beans.ApiTimeSeriesValue;
 
+/**
+ * NOTE: anyone reading this and thinking about various updates.
+ * Consider if this should move to an "OpenDcsOperations" construct.
+ * This either assumes how things work or has to know about each implementation.. which we don't want.
+ * There is definitely going to be behavior in this that is implementation specific.
+ * DTOMappers
+ */
 public final class DTOMappers
 {
 	private DTOMappers()
@@ -43,6 +50,29 @@ public final class DTOMappers
 		ApiTimeSeriesData ret = new ApiTimeSeriesData();
 		ret.setTsid(mapTsId(cts.getTimeSeriesIdentifier()));
 		ret.setValues(map(cts, start, end, flagRenderer));
+		ret.setUnits(cts.getUnitsAbbr());
+		return ret;
+	}
+
+	/**
+	 * Map back from the API to a CTimeSeries object.
+	 * NOTE: at this time we assume Double.NEGATIVE_INFINITY is the "correct" missing
+	 * value marker. This will need to be updated. Either allowing null in TimedVariable
+	 * or passing the buck to the implementation.
+ 	 * @param atsd
+	 * @return
+	 */
+	public static CTimeSeries dataMap(ApiTimeSeriesData atsd)
+	{
+		var ret = new CTimeSeries(mapTsId(atsd.getTsid()));
+		ret.setUnitsAbbr(atsd.getUnits());
+		for (var value: atsd.getValues())
+		{
+			Double valueRaw = value.getValue();
+			valueRaw = valueRaw != null ? valueRaw : Double.NEGATIVE_INFINITY;
+			var sample = new TimedVariable(value.getSampleTime(), valueRaw, (int)value.getFlags());
+			ret.addSample(sample);
+		}
 		return ret;
 	}
 
@@ -88,7 +118,8 @@ public final class DTOMappers
 	public static Date processSample(TimedVariable value, Date current, Date end,
 			List<ApiTimeSeriesValue> ret, IntFunction<String> flagRenderer)
 	{
-		double val = Double.parseDouble(value.valueString());
+		final var valString = value.valueString();
+		Double val = valString != null && !valString.isBlank() ? Double.parseDouble(valString) : null;
 		ApiTimeSeriesValue apiValue = new ApiTimeSeriesValue(value.getTime(), val, value.getFlags());
 		if (flagRenderer != null)
 		{
@@ -174,6 +205,27 @@ public final class DTOMappers
 			ret.setStorageUnits(tsid.getStorageUnits());
 			return ret;
 		}
+	}
+
+	/**
+	 * NOTE: this and the above reverse need to be changed to an OpenDcsOperation set
+	 * that is handled by the given implementation. Otherwise we'd hvave
+	 * @return
+	 */
+	public static TimeSeriesIdentifier mapTsId(ApiTimeSeriesIdentifier tsId)
+	{
+		var ret = new CwmsTsId();
+		if (tsId.getKey() != null)
+		{
+			ret.setKey(DbKey.createDbKey(tsId.getKey()));
+		}
+
+		ret.setUniqueString(tsId.getUniqueString());
+		ret.setActive(tsId.isActive());
+		ret.setDescription(tsId.getDescription());
+		ret.setStorageUnits(tsId.getStorageUnits());
+
+		return ret;
 	}
 
 	public static DbCompParm map(ApiCompParm parm) throws DatabaseException
