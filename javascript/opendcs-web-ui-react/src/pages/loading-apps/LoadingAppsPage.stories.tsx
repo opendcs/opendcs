@@ -110,14 +110,19 @@ const resetStoredApps = () => {
   });
 };
 
-const toApiApp = (app: StoredApp): ApiLoadingApp => ({
-  appId: app.appId,
-  appName: app.appName,
-  comment: app.comment,
-  manualEditingApp: app.manualEditingApp,
-  appType: app.properties.appType ?? "",
-  properties: { ...app.properties },
-});
+// Like the server, appType is stored as a property but returned only as its own
+// field, so the editor has a single control for it.
+const toApiApp = (app: StoredApp): ApiLoadingApp => {
+  const { appType = "", ...properties } = app.properties;
+  return {
+    appId: app.appId,
+    appName: app.appName,
+    comment: app.comment,
+    manualEditingApp: app.manualEditingApp,
+    appType,
+    properties,
+  };
+};
 
 const statefulHandlers = {
   appRefs: http.get("/odcsapi/apprefs", async () => {
