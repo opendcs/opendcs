@@ -1,0 +1,44 @@
+
+drop table cp_comp_tasklist;
+
+create table cp_comp_tasklist(
+    -- something convient for lookup
+    record_num bigserial not null primary key,
+
+    loading_application_id bigint not null references hdb_loading_application(loading_application_id),
+    source_id bigint not null references tsdb_data_source(source_id),
+
+    time_loaded timestamptz not null default now(),
+    fail_time timestamptz,
+
+    message jsonb not null -- actual data
+    -- something like
+    -- {
+    --     "ts_id": 1,
+    --     "begin": "2026-12...",
+    --     "end": "2026-12...",
+    --     "deleteFlag": false
+    -- }
+);
+
+create unique index cp_comp_tasklist_idx_app
+    on cp_comp_tasklist(loading_application_id, record_num);
+
+create unique index cp_comp_tasklist_idx_time
+    on cp_comp_tasklist(loading_application_id, time_loaded);
+
+
+do $$
+declare
+  i int;
+  tbl_name varchar(4);
+begin
+  
+  for i in 1..${NUM_TS_TABLES}
+  loop
+    tbl_name := to_char(i,'fm0000');
+
+execute 'create or replace trigger TS_NUM_' || tbl_name || '_TRIG
+    after insert or update or delete on TS_NUM_' || tbl_name || ' for each statement execute procedure comp_trigger()';
+  end loop;
+end$$;

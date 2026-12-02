@@ -9,46 +9,35 @@ AS $$
 DECLARE
 	l_is_delete CHAR;
 	l_ts_id INTEGER;
-	l_sample_time BIGINT;
-	l_ts_value DOUBLE PRECISION;
+	l_start timestamp;
+	l_end timestamp;
 	l_flags INTEGER;
 	l_source_id INTEGER;
 	l_app_id_rec RECORD;
+	l_message jsonb;
 BEGIN
 	IF TG_OP = 'DELETE' THEN
-		l_is_delete := 'Y';
-		l_ts_id := OLD.ts_id;
-		l_sample_time := OLD.sample_time;
-		l_ts_value := OLD.ts_value;
-		l_flags := OLD.flags;
-		l_source_id := OLD.source_id;
-	ELSE
-		l_is_delete := 'N';
-		l_ts_id := NEW.ts_id;
-		l_sample_time := NEW.sample_time;
-		l_ts_value := NEW.ts_value;
-		l_flags := NEW.flags;
-		l_source_id := NEW.source_id;
+		return null;
 	END IF;
+	select min(sample_time)::bigint into l_start from inserted_rows;
+	select max(sample_time)::bigint into l_end from inserted_rows;
+	select ts_id into l_ts_id from inserted_rows;
+	l_message := json_build_object(
+				'ts_id', l_ts_id,
+				'begin', l_start,
+				'end', l_end,
+				'delete', 'N');
+
 	FOR l_app_id_rec IN 
 		select distinct loading_application_id 
 		from cp_comp_depends, cp_computation
 		where cp_comp_depends.ts_id = l_ts_id
 		and cp_comp_depends.computation_id = cp_computation.computation_id
 	LOOP
-		insert into cp_comp_tasklist(record_num, loading_application_id, 
-			ts_id, num_value, txt_value, date_time_loaded, sample_time, 
-			delete_flag, flags, source_id)
-			values (nextval('cp_comp_tasklistidseq'), 
-				l_app_id_rec.loading_application_id, 
-				l_ts_id, l_ts_value, null, 
-				(extract(epoch from now()) * 1000),
-				l_sample_time, l_is_delete, l_flags, l_source_id);
+		
+		insert into cp_comp_tasklist(loading_application_id, source_id, message)
+		values (l_app_id_rec.loading_application_id, l_message);
 	END LOOP;
-	IF TG_OP = 'DELETE' THEN
-		RETURN OLD;
-	ELSE
-		RETURN NEW;
-	END IF;
+	return null;
 END;
 $$ LANGUAGE 'plpgsql';

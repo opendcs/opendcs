@@ -22,6 +22,7 @@ import ilex.var.TimedVariable;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.text.NumberFormat;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -29,9 +30,16 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 
+import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.generic.GenericType;
+import org.jdbi.v3.core.mapper.ColumnMapper;
+import org.jdbi.v3.core.mapper.ColumnMappers;
+import org.opendcs.computation.tasklist.TaskListEntry;
 import org.opendcs.database.ExceptionHelpers;
+import org.opendcs.database.api.OpenDcsDataException;
 import org.opendcs.util.Result;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
@@ -94,7 +102,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 	private long lastTsidCacheRead = 0L;
 
-
+	private ColumnMapper<Map<String,Object>> jsonColumnMapper;
 
 	public static final long MSEC_PER_UTC_DAY = 24 * 3600 * 1000L;
 
@@ -113,6 +121,26 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		dataTypeDAO = tsdb.makeDataTypeDAO();
 		suffixFmt.setMinimumIntegerDigits(4);
 		suffixFmt.setGroupingUsed(false);
+		jsonColumnMapper = tsdb.getOdcsDatabase().map(db ->
+		{
+			ColumnMapper<Map<String,Object>> ret = null;
+			try (var tx = db.newTransaction())
+			{
+				var h = tx.connection(Handle.class).orElse(null);
+				if (h != null)
+				{
+					ret = h.getConfig(ColumnMappers.class)
+						   .findFor(new GenericType<Map<String,Object>>(){})
+						   .orElse(null);
+				}
+			}
+			catch (OpenDcsDataException ex)
+			{
+				log.atError().setCause(ex).log("Unable to aquire Json Column Mapper instance.");
+			}
+			return ret;
+		}
+		).orElse(null);
 	}
 
 	@Override
@@ -1705,7 +1733,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			reloadTsIdCache();
 		}
 
-		DataCollection dataCollection = new DataCollection();
+		final DataCollection dataCollection = new DataCollection();
 
 		// MJM 2/14/18 - From Dave Portin. Original failTimeClause was:
 		//		" and (a.FAIL_TIME is null OR "
@@ -1715,101 +1743,58 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 		int minRecNum = -1;
 		String what = "Preparing min statement query";
-		String failTimeClause = "";
-		if (DecodesSettings.instance().retryFailedComputations)
-			failTimeClause = " and (a.FAIL_TIME is null OR "
-				+ System.currentTimeMillis() + " -  a.FAIL_TIME >= 3600000)";
+		// String failTimeClause = "";
+		// if (DecodesSettings.instance().retryFailedComputations)
+		// 	failTimeClause = " and (a.FAIL_TIME is null OR "
+		// 		+ System.currentTimeMillis() + " -  a.FAIL_TIME >= 3600000)";
 		String debounceClause = "";
+		ArrayList<Object> args = new ArrayList<>();
 		if (tasklistDebounceSeconds > 0)
 		{
 			// DATE_TIME_LOADED is BIGINT epoch millis (see V6.8__opendcs.sql),
 			// so compare against an epoch-ms cutoff rather than SYSDATE/CURRENT_TIMESTAMP.
 			long cutoffMs = System.currentTimeMillis() - (tasklistDebounceSeconds * 1000L);
-			debounceClause = " and a.DATE_TIME_LOADED <= " + cutoffMs;
+			debounceClause = " and a.DATE_TIME_LOADED <= ?";
+			args.add(cutoffMs);
 		}
-		String getMinStmtQuery = "select min(a.record_num) from cp_comp_tasklist a "
-				+ "where a.LOADING_APPLICATION_ID = " + applicationId
-				+ failTimeClause
-				+ debounceClause;
 
 		// 2nd query gets tasklist recs within record_num range.
-		String getTaskListStmtQuery =
-			"select a.RECORD_NUM, a.TS_ID, a.num_value, a.sample_time, "
-			+ "a.DELETE_FLAG, a.flags "
-			+ "from CP_COMP_TASKLIST a "
-			+ "where a.LOADING_APPLICATION_ID = " + applicationId
-			+ failTimeClause
-			+ debounceClause;
-		try
-		{
-			if (db.isOracle())
-			{
-				// ROWNUM needs to be part of where clause before ORDER BY clause
-				getTaskListStmtQuery = getTaskListStmtQuery + " and ROWNUM < " + maxTake
-					+ " order by a.ts_id, a.sample_time";
-			}
-			else // PostgreSQL
-			{
-				// LIMIT goes after the ORDER BY clause.
-				getTaskListStmtQuery = getTaskListStmtQuery
-					+ " order by a.ts_id, a.sample_time"
-					+ " limit " + maxTake;
-			}
+		String getTaskListStmtQuery = """
+			select a.RECORD_NUM, a.loading_application_id, a.source_id, a.time_loaded, a.fail_time, a.message
+			from CP_COMP_TASKLIST a 
+			where a.LOADING_APPLICATION_ID = ?
+			order by record_num asc
+			fetch next ? rows only
+		""";
+		
+		args.add(applicationId);
+		args.add(maxTake);
 
-			try (ResultSet rs = doQuery(getMinStmtQuery))
+		final ArrayList<TaskListEntry> tasklistRecs = new ArrayList<>();
+		final ArrayList<Integer> badRecs = new ArrayList<Integer>();
+		try 
+		{		
+			doQuery(getTaskListStmtQuery, rs ->
 			{
-				if (!rs.next())
-				{
-					log.debug("No new data for appId={}", applicationId);
-					((TimeSeriesDb)db).reclaimTasklistSpace(this);
-					return dataCollection;
-				}
-
-				minRecNum = rs.getInt(1);
-				if (rs.wasNull())
-				{
-					log.debug("No new data for appId={}", applicationId);
-					minRecNum = -1;
-					((TimeSeriesDb)db).reclaimTasklistSpace(this);
-					return dataCollection;
-				}
-				log.trace("minRecNum=" + minRecNum);
-			}
-		}
-		catch(SQLException ex)
-		{
-			log.atWarn().setCause(ex).log("getNewData error while {}", what);
-			return dataCollection;
-		}
-
-		ArrayList<TasklistRec> tasklistRecs = new ArrayList<TasklistRec>();
-		ArrayList<Integer> badRecs = new ArrayList<Integer>();
-		what = "Executing '" + getTaskListStmtQuery + "'";
-		log.trace(what);
-		try (ResultSet rs = doQuery(getTaskListStmtQuery))
-		{
-			while (rs.next())
-			{
-				// Extract the info needed from the result set row.
-				int recordNum = rs.getInt(1);
-				DbKey sdi = DbKey.createDbKey(rs, 2);
-				double value = rs.getDouble(3);
-				boolean valueWasNull = rs.wasNull();
-				Date timeStamp = new Date(rs.getLong(4));
-				String df = rs.getString(5);
-				boolean deleted = TextUtil.str2boolean(df);
-				int flags = rs.getInt(6);
-
-				TasklistRec rec = new TasklistRec(recordNum, sdi, value,
-					valueWasNull, timeStamp, deleted, null, null, flags);
+				var entry = rs2entry(rs);
 				tasklistRecs.add(rec);
+			}, args.toArray(new Object[0]));
+
+			if (dataCollection.isEmpty())
+			{
+				log.debug("No new data for appId={}", applicationId);
+				((TimeSeriesDb)db).reclaimTasklistSpace(this);
+				return dataCollection;
 			}
 
 			RecordRangeHandle rrhandle = new RecordRangeHandle(applicationId);
 
 			// Process the real-time records collected above.
-			for(TasklistRec rec : tasklistRecs)
+			for(TaskListEntry rec: tasklistRecs)
+			{
+				
 				processTasklistEntry(rec, dataCollection, rrhandle, badRecs, applicationId);
+			}
 
 			dataCollection.setTasklistHandle(rrhandle);
 
@@ -1820,20 +1805,9 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			}
 			while (badRecs.size() > 0)
 			{
-				StringBuilder inList = new StringBuilder();
-				int n = badRecs.size();
-				int x=0;
-				for(; x<250 && x<n; x++)
-				{
-					if (x > 0)
-						inList.append(", ");
-					inList.append(badRecs.get(x).toString());
-				}
-				String q = "delete from CP_COMP_TASKLIST "
-					+ "where RECORD_NUM IN (" + inList.toString() + ")";
-				doModify(q);
-				for(int i=0; i<x; i++)
-					badRecs.remove(0);
+				doModifyBatch("delete from cp_comp_tasklist where record_num = ?", 
+				val -> new Object[]{val}, badRecs, 250);
+				badRecs.clear();
 			}
 
 			// Show each tasklist entry in the log if we're at debug level 3
@@ -1855,6 +1829,18 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		}
 	}
 
+
+	private TaskListEntry rs2entry(ResultSet rs) throws SQLException
+	{
+		var recNum = rs.getInt("record_num");
+		var loadingApplicationId = DbKey.createDbKey(rs, "loading_application_id");
+		var dataSource = DbKey.createDbKey(rs, "source_id");
+		var time = rs.getObject("time_loaded", OffsetDateTime.class).toInstant();
+		var failOdt = rs.getObject("fail_time", OffsetDateTime.class);
+		var failTime = failOdt != null ? failOdt.toInstant() : null;
+		var message = jsonColumnMapper != null ? jsonColumnMapper.map(rs, "message", null) : null;
+		return new TaskListEntry(recNum, loadingApplicationId, dataSource, time, failTime, message);
+	}
 
 	private void processTasklistEntry(TasklistRec rec,
 		DataCollection dataCollection, RecordRangeHandle rrhandle,
