@@ -16,26 +16,41 @@
 package org.opendcs.odcsapi.res.it;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import decodes.cwms.CwmsTsId;
+import decodes.db.DatabaseException;
 import decodes.db.Site;
 import decodes.sql.DbKey;
 import decodes.tsdb.CTimeSeries;
 import decodes.tsdb.TimeSeriesIdentifier;
+import decodes.tsdb.TsdbException;
 import decodes.tsdb.VarFlags;
 import ilex.var.TimedVariable;
 import io.restassured.filter.log.LogDetail;
 import io.restassured.path.json.JsonPath;
+import io.restassured.response.ValidatableResponse;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import opendcs.dai.TimeSeriesDAI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.opendcs.odcsapi.beans.ApiAlgoParm;
+import org.opendcs.odcsapi.beans.ApiAlgorithm;
+import org.opendcs.odcsapi.beans.ApiCompParm;
+import org.opendcs.odcsapi.beans.ApiComputation;
+import org.opendcs.odcsapi.beans.ApiTimeSeriesIdentifier;
+import org.opendcs.odcsapi.beans.ApiTsGroup;
+import org.opendcs.util.Result;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -45,11 +60,17 @@ import static org.opendcs.odcsapi.util.DTOMappers.mapSite;
 
 final class TimeSeriesResourcesIT extends BaseApiIT
 {
+	private static final ObjectMapper MAPPER = new ObjectMapper();
+	private static final Instant RUN_START = Instant.parse("2025-02-01T00:00:00Z");
+	private static final String RUN_VERSION = "GroupRun";
+
 	private Long tsGroupId;
 	private TimeSeriesIdentifier tsId;
 	private TimeSeriesIdentifier tsId2;
 	private Long siteId;
 	private Long siteId2;
+	private Site tsSite;
+	private Site tsSite2;
 
 	@BeforeEach
 	void setUp() throws Exception
@@ -58,10 +79,10 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 		authenticate();
 
 		// create a site
-		Site tsSite = mapSite(storeSite("ts_site_insert_data.json"));
+		tsSite = mapSite(storeSite("ts_site_insert_data.json"));
 		siteId = tsSite.getId().getValue();
 
-		Site tsSite2 = mapSite(storeSite("ts_site_insert_data2.json"));
+		tsSite2 = mapSite(storeSite("ts_site_insert_data2.json"));
 		siteId2 = tsSite2.getId().getValue();
 
 		// Create an active time series
@@ -678,6 +699,92 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 	}
 
 	@Test
+	void testExpandGroupWithComputationListsOnlyRunnableMembers() throws Exception
+	{
+		// Both sites have Stage, only the first has Precip.
+		TimeSeriesIdentifier stage1 = storeHourly(tsSite, "Stage", "ft");
+		TimeSeriesIdentifier precip1 = storeHourly(tsSite, "Precip", "in");
+		TimeSeriesIdentifier stage2 = storeHourly(tsSite2, "Stage", "ft");
+		Long groupId = null;
+		Long algorithmId = null;
+		Long computationId = null;
+		try
+		{
+			ApiTsGroup group = new ApiTsGroup();
+			group.setGroupName("Runnable Members Group");
+			group.setGroupType("basin");
+			for (TimeSeriesIdentifier member : List.of(stage1, precip1, stage2))
+			{
+				group.getTsIds().add(new ApiTimeSeriesIdentifier(member.getUniqueString(),
+						member.getKey().getValue(), null, null));
+			}
+			groupId = post("tsgroup", group, Response.Status.OK).getLong("groupId");
+
+			ApiAlgorithm algorithm = new ApiAlgorithm();
+			algorithm.setName("Runnable Members ScalerAdder");
+			algorithm.setExecClass("decodes.tsdb.algo.ScalerAdder");
+			algorithm.setParms(List.of(algoParm("input1", "i"), algoParm("input2", "i"),
+					algoParm("input3", "i"), algoParm("output", "o")));
+			algorithmId = post("algorithm", algorithm, Response.Status.CREATED).getLong("algorithmId");
+
+			// input3 is unused, like the spare inputs of a real ScalerAdder computation.
+			ApiComputation computation = new ApiComputation();
+			computation.setName("Runnable Members Computation");
+			computation.setAlgorithmId(algorithmId);
+			computation.setAlgorithmName(algorithm.getName());
+			computation.setGroupId(groupId);
+			computation.setParmList(new ArrayList<>(List.of(
+					compParm("input1", "i", "Stage", "FAIL"),
+					compParm("input2", "i", "Precip", "FAIL"),
+					compParm("input3", "i", null, "ignore"),
+					compParm("output", "o", "Stage", null))));
+			computationId = post("computation", computation, Response.Status.CREATED).getLong("computationId");
+
+			List<String> runnable = given()
+				.log().ifValidationFails(LogDetail.ALL, true)
+				.accept(MediaType.APPLICATION_JSON)
+				.spec(authSpec)
+				.queryParam("groupid", groupId)
+				.queryParam("computationid", computationId)
+			.when()
+				.redirects().follow(true)
+				.redirects().max(3)
+				.get("expandgroup")
+			.then()
+				.log().ifValidationFails(LogDetail.ALL, true)
+			.assertThat()
+				.statusCode(is(Response.Status.OK.getStatusCode()))
+				.extract().body().jsonPath().getList("uniqueString");
+			assertEquals(List.of(stage1.getUniqueString()), runnable);
+
+			String events = runComputation(computationId, stage1)
+				.statusCode(is(Response.Status.OK.getStatusCode()))
+				.extract().asString();
+			assertTrue(events.contains("executed with 0 errors"), events);
+			JsonPath results = resultsEvent(events);
+			assertEquals(List.of(outputName(tsSite)), results.getList("tsIds.uniqueString"));
+			assertFalse(results.getList("data[0].values").isEmpty(), "The run returned no values");
+
+			// The second site was left out because it has no Precip for input2.
+			runComputation(computationId, stage2)
+				.statusCode(is(Response.Status.NOT_FOUND.getStatusCode()))
+				.body("message", containsString("'input2'"));
+		}
+		finally
+		{
+			delete("computation", "computationid", computationId);
+			delete("algorithm", "algorithmid", algorithmId);
+			delete("tsgroup", "groupid", groupId);
+			// A run creates its output time series.
+			deleteTimeSeriesIfExists(outputName(tsSite));
+			deleteTimeSeriesIfExists(outputName(tsSite2));
+			deleteTimeSeries(stage1);
+			deleteTimeSeries(precip1);
+			deleteTimeSeries(stage2);
+		}
+	}
+
+	@Test
 	void testPostAndDeleteTSGroup() throws Exception
 	{
 		String groupJson = getJsonFromResource("ts_group_post_delete_insert_data.json");
@@ -757,5 +864,137 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 		.assertThat()
 			.statusCode(is(Response.Status.NOT_FOUND.getStatusCode()))
 		;
+	}
+
+	/** Stores three hourly values for site.param.Inst.1Hour.0.GroupRun. */
+	private TimeSeriesIdentifier storeHourly(Site site, String param, String units) throws Exception
+	{
+		CwmsTsId identifier = new CwmsTsId();
+		identifier.setUniqueString(String.join(".", site.getDisplayName(), param, "Inst", "1Hour", "0", RUN_VERSION));
+		identifier.setSite(site);
+		identifier.setStorageUnits(units);
+		CTimeSeries ts = new CTimeSeries(identifier);
+		ts.setUnitsAbbr(units);
+		for (int hour = 0; hour < 3; hour++)
+		{
+			TimedVariable tv = new TimedVariable(Date.from(RUN_START.plus(hour, ChronoUnit.HOURS)), hour + 1.0, 0);
+			tv.setFlags(VarFlags.TO_WRITE);
+			ts.addSample(tv);
+		}
+		return storeTimeSeries(ts);
+	}
+
+	private static String outputName(Site site)
+	{
+		return String.join(".", site.getDisplayName(), "Stage", "Inst", "1Hour", "0", RUN_VERSION + "Out");
+	}
+
+	private static ApiAlgoParm algoParm(String role, String type)
+	{
+		ApiAlgoParm parm = new ApiAlgoParm();
+		parm.setRoleName(role);
+		parm.setParmType(type);
+		return parm;
+	}
+
+	/** A group computation parm. A null param leaves the parm blank. */
+	private static ApiCompParm compParm(String role, String type, String param, String ifMissing)
+	{
+		ApiCompParm parm = new ApiCompParm();
+		parm.setAlgoRoleName(role);
+		parm.setAlgoParmType(type);
+		parm.setIfMissing(ifMissing);
+		if (param != null)
+		{
+			parm.setDataType("CWMS:" + param);
+			parm.setInterval("1Hour");
+			parm.setParamType("Inst");
+			parm.setDuration("0");
+			parm.setVersion("o".equals(type) ? RUN_VERSION + "Out" : RUN_VERSION);
+		}
+		return parm;
+	}
+
+	private JsonPath post(String path, Object body, Response.Status expected) throws Exception
+	{
+		return given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.contentType(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.body(MAPPER.writeValueAsString(body))
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.post(path)
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(expected.getStatusCode()))
+			.extract().body().jsonPath();
+	}
+
+	private void delete(String path, String idParam, Long id)
+	{
+		if (id == null)
+		{
+			return;
+		}
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.queryParam(idParam, id)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.delete(path)
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.NO_CONTENT.getStatusCode()));
+	}
+
+	/** Runs the group computation for one trigger. A run that starts returns its events once it ends. */
+	private ValidatableResponse runComputation(Long computationId, TimeSeriesIdentifier trigger)
+	{
+		return given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.SERVER_SENT_EVENTS)
+			.spec(authSpec)
+			.queryParam("computationid", computationId)
+			.queryParam("tsid", trigger.getKey().getValue())
+			.queryParam("start", RUN_START.toString())
+			.queryParam("end", RUN_START.plus(2, ChronoUnit.HOURS).toString())
+		.when()
+			.get("runcomputation")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true);
+	}
+
+	private static JsonPath resultsEvent(String events)
+	{
+		int event = events.indexOf("event: Results");
+		assertTrue(event >= 0, () -> "No Results event in: " + events);
+		int start = events.indexOf("data:", event) + "data:".length();
+		int end = events.indexOf('\n', start);
+		return JsonPath.from(events.substring(start, end < 0 ? events.length() : end).trim());
+	}
+
+	private void deleteTimeSeriesIfExists(String uniqueString) throws Exception
+	{
+		Result<TimeSeriesIdentifier, TsdbException> found;
+		try (TimeSeriesDAI dai = getTsdb().makeTimeSeriesDAO())
+		{
+			found = dai.findTimeSeriesIdentifier(uniqueString);
+		}
+		catch (Throwable ex)
+		{
+			throw new DatabaseException("Error looking up time series " + uniqueString, ex);
+		}
+		if (found.isSuccess())
+		{
+			deleteTimeSeries(found.success());
+		}
 	}
 }
