@@ -101,7 +101,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	 */
 	@org.opendcs.annotations.PropertySpec(name = "stagePoolStorageRating", propertySpecType = PropertySpec.STRING,
 			description = "Rating curve specification for the pool-stage to storage conversion, " +
-					"Example: BLUO.Stage;Flow.Linear.USGS-NWIS")
+					"Example: BLU.Elev-Forebay;Stor.Standard.CENWP")
 	public String stagePoolStorageRating;
 
 	@org.opendcs.annotations.PropertySpec(name = "tailwaterToReleaseRating", propertySpecType = PropertySpec.STRING,
@@ -360,7 +360,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		{
 			flow += constituent;
 		}
-		setOutput(inflow, flow);
+		setOutput(inflow, flow, _aggregatePeriodEnd);
 	}
 
 	private boolean matchesInflowIntervalOffset(CTimeSeries timeSeries, Date date)
