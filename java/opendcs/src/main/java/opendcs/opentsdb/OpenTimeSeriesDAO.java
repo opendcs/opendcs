@@ -22,6 +22,7 @@ import ilex.var.TimedVariable;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.text.NumberFormat;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -32,11 +33,14 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.generic.GenericType;
 import org.jdbi.v3.core.mapper.ColumnMapper;
 import org.jdbi.v3.core.mapper.ColumnMappers;
+import org.opendcs.computation.tasklist.OpenDcsTsEntry;
 import org.opendcs.computation.tasklist.TaskListEntry;
 import org.opendcs.database.ExceptionHelpers;
 import org.opendcs.database.api.OpenDcsDataException;
@@ -730,7 +734,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		int numNew = 0;
 		int numUpdated = 0;
 		int numDeleted = 0;
-		int numProtected = 0;
+		AtomicInteger numProtected = new AtomicInteger(0);
 		int numNoOverwrite = 0;
 		int numErrors = 0;
 
@@ -761,99 +765,140 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			String msg = "Cannot determine data source ID.";
 			throw new BadTimeSeriesException(msg);
 		}
-		Date now = new Date();
+		final Date now = new Date();
 
 		// Go through samples in the time series I am supposed to write.
 		// For each flagged sample, see if there is already one in the database.
 		// Difference between CWMS and OpenTSDB: OpenTSDB stores flags exactly
 		// as they are defined in CwmsFlags.java. CWMS shifts them around on
 		// read and write.
-		for (int idx = 0; idx < ts.size(); idx++)
+		final var query = String.format("""
+			insert into %s(TS_ID, SAMPLE_TIME, TS_VALUE, FLAGS, SOURCE_ID, DATA_ENTRY_TIME)
+			values(?, ?, ?, ?, ?, ?)
+		""", tableName);
+
+		// + tsid.getKey()
+		// 					+ ", " + db.sqlDate(tv2write.getTime())
+		// 					+ ", " + (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
+		// 					          : sqlString(tv2write.getStringValue()))
+		// 					+ ", " + flags
+		// 					+ ", " + tvSourceId
+		// 					+ ", " + db.sqlDate(now) + ")"
+		log.trace("Executing {} as batch of size 500 per", query);
+		final ArrayList<TimedVariable> toUpdate = new ArrayList<>();
+		try
 		{
-			TimedVariable tv2write = ts.sampleAt(idx);
-			if (!(VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write)))
-				continue;
-
-			DbKey tvSourceId = tv2write.getSourceId();
-			if (DbKey.isNull(tvSourceId))
-				tvSourceId = daoSourceId;
-
-			TimedVariable dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
-
-			String q = "";
-			try
+			doModifyBatch(query, tv2write ->
 			{
-				if (dbTv == null)
+				if (tv2write == null || !VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write))
 				{
-					if (VarFlags.mustWrite(tv2write))
-					{
-						// New value!
-						int flags = tv2write.getFlags()
-							& ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP);
-						q = "insert into "
-							+ tableName + "(TS_ID, SAMPLE_TIME, TS_VALUE, FLAGS, SOURCE_ID, DATA_ENTRY_TIME) "
-							+ " values("
-							+ tsid.getKey()
-							+ ", " + db.sqlDate(tv2write.getTime())
-							+ ", " + (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
-							          : sqlString(tv2write.getStringValue()))
-							+ ", " + flags
-							+ ", " + tvSourceId
-							+ ", " + db.sqlDate(now) + ")";
-						doModify(q);
-						numNew++;
-					}
-					// else if mustDelete do nothing. There is no DB value.
+					return null;
 				}
-				// If existing value is protected, we may not change it!
-				else if ((dbTv.getFlags() & CwmsFlags.PROTECTED) != 0)
+				var dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
+				if (dbTv != null && (dbTv.getFlags() & CwmsFlags.PROTECTED) != 0)
 				{
 					log.warn("DB Value for {} at time {} is protected. Cannot modify!",
 							 tsid.getUniqueString(), dbTv.getTime());
-					numProtected++;
-					continue;
+					numProtected.incrementAndGet();
 				}
-				else if (!VarFlags.isNoOverwrite(tv2write))
-					// There is a db value and it is unprotected
-					// Also, the NO_OVERWRITE bit means only write if it's new.
+				else if (dbTv != null)
 				{
-					int flags = tv2write.getFlags()
-						& ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP);
-					if (VarFlags.mustWrite(tv2write))
-					{
-						q = "update " + tableName + " set  ts_value = "
-							+ (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
-								: sqlString(tv2write.getStringValue()))
-							+ ", flags = " + flags
-							+ ", source_id = " + tvSourceId
-							+ ", data_entry_time = " + db.sqlDate(now)
-							+ " where ts_id = " + tsid.getKey()
-							+ " and sample_time = " + db.sqlDate(dbTv.getTime());
-						doModify(q);
-						numUpdated++;
-					}
-					else if (VarFlags.mustDelete(tv2write))
-					{
-						q = "delete from " + tableName
-							+ " where ts_id = " + tsid.getKey()
-							+ " and sample_time = " + db.sqlDate(dbTv.getTime());
-						doModify(q);
-						numDeleted++;
-					}
+					toUpdate.add(tv2write);
 				}
-				else
-					numNoOverwrite++;
-			}
-			catch(NoConversionException ex)
-			{
-				log.atWarn().setCause(ex).log("Cannot convert {} to number to store in database: ", tv2write);
-			}
-			catch(DbIoException ex)
-			{
-				log.atWarn().setCause(ex).log("Error in query '{}'", q);
-				numErrors++;
-			}
+				ArrayList<Object> binds = new ArrayList<>();
+				binds.add(ts.getSDI());
+				binds.add(tv2write.getTime());
+				binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
+				binds.add(tv2write.getFlags());
+				DbKey sourceId = tv2write.getSourceId();
+
+				binds.add(DbKey.isNull(sourceId) ? daoSourceId : sourceId);
+				binds.add(now);
+				return binds.toArray(new Object[0]);
+			}, ts.getAll(), 500);
 		}
+		catch (SQLException ex)
+		{
+			throw new DbIoException("Unable to save time series values.", ex);
+		}
+		// for (int idx = 0; idx < ts.size(); idx++)
+		// {
+		// 	TimedVariable tv2write = ts.sampleAt(idx);
+		// 	if (!(VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write)))
+		// 		continue;
+
+		// 	DbKey tvSourceId = tv2write.getSourceId();
+		// 	if (DbKey.isNull(tvSourceId))
+		// 		tvSourceId = daoSourceId;
+
+		// 	TimedVariable dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
+
+		// 	String q = "";
+		// 	try
+		// 	{
+		// 		if (dbTv == null)
+		// 		{
+		// 			if (VarFlags.mustWrite(tv2write))
+		// 			{
+		// 				// New value!
+		// 				int flags = tv2write.getFlags()
+		// 					& ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP);
+		// 				q = "insert into "
+		// 					+ tableName + "(TS_ID, SAMPLE_TIME, TS_VALUE, FLAGS, SOURCE_ID, DATA_ENTRY_TIME) "
+		// 					+ " values("
+		// 					+ tsid.getKey()
+		// 					+ ", " + db.sqlDate(tv2write.getTime())
+		// 					+ ", " + (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
+		// 					          : sqlString(tv2write.getStringValue()))
+		// 					+ ", " + flags
+		// 					+ ", " + tvSourceId
+		// 					+ ", " + db.sqlDate(now) + ")";
+		// 				doModify(q);
+		// 				numNew++;
+		// 			}
+		// 			// else if mustDelete do nothing. There is no DB value.
+		// 		}
+		// 		else if (!VarFlags.isNoOverwrite(tv2write))
+		// 			// There is a db value and it is unprotected
+		// 			// Also, the NO_OVERWRITE bit means only write if it's new.
+		// 		{
+		// 			int flags = tv2write.getFlags()
+		// 				& ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP);
+		// 			if (VarFlags.mustWrite(tv2write))
+		// 			{
+		// 				q = "update " + tableName + " set  ts_value = "
+		// 					+ (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
+		// 						: sqlString(tv2write.getStringValue()))
+		// 					+ ", flags = " + flags
+		// 					+ ", source_id = " + tvSourceId
+		// 					+ ", data_entry_time = " + db.sqlDate(now)
+		// 					+ " where ts_id = " + tsid.getKey()
+		// 					+ " and sample_time = " + db.sqlDate(dbTv.getTime());
+		// 				doModify(q);
+		// 				numUpdated++;
+		// 			}
+		// 			else if (VarFlags.mustDelete(tv2write))
+		// 			{
+		// 				q = "delete from " + tableName
+		// 					+ " where ts_id = " + tsid.getKey()
+		// 					+ " and sample_time = " + db.sqlDate(dbTv.getTime());
+		// 				doModify(q);
+		// 				numDeleted++;
+		// 			}
+		// 		}
+		// 		else
+		// 			numNoOverwrite++;
+		// 	}
+		// 	catch(NoConversionException ex)
+		// 	{
+		// 		log.atWarn().setCause(ex).log("Cannot convert {} to number to store in database: ", tv2write);
+		// 	}
+		// 	catch(DbIoException ex)
+		// 	{
+		// 		log.atWarn().setCause(ex).log("Error in query '{}'", q);
+		// 		numErrors++;
+		// 	}
+		// }
 
 		log.trace("saveTimeSeries: New={}, updated={}, deleted={}, protected={}, noOverwrite={}, errors={}",
 				  numNew, numUpdated, numDeleted, numProtected, numNoOverwrite, numErrors);
@@ -1741,7 +1786,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		//		+ "to_char(a.FAIL_TIME,'dd-mon-yyyy hh24:mi:ss'),"
 		//		+ "'dd-mon-yyyy hh24:mi:ss') >= 1/24)";
 
-		int minRecNum = -1;
+		
 		String what = "Preparing min statement query";
 		// String failTimeClause = "";
 		// if (DecodesSettings.instance().retryFailedComputations)
@@ -1770,17 +1815,18 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		args.add(applicationId);
 		args.add(maxTake);
 
-		final ArrayList<TaskListEntry> tasklistRecs = new ArrayList<>();
-		final ArrayList<Integer> badRecs = new ArrayList<Integer>();
+		final ArrayList<OpenDcsTsEntry> taskListEntries = new ArrayList<>();
+		final ArrayList<Long> badRecs = new ArrayList<>();
 		try 
-		{		
+		{
+			log.trace("Excuting GetNewData query {}", getTaskListStmtQuery);
 			doQuery(getTaskListStmtQuery, rs ->
 			{
 				var entry = rs2entry(rs);
-				tasklistRecs.add(rec);
+				taskListEntries.add(entry);
 			}, args.toArray(new Object[0]));
 
-			if (dataCollection.isEmpty())
+			if (taskListEntries.isEmpty())
 			{
 				log.debug("No new data for appId={}", applicationId);
 				((TimeSeriesDb)db).reclaimTasklistSpace(this);
@@ -1790,10 +1836,10 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			RecordRangeHandle rrhandle = new RecordRangeHandle(applicationId);
 
 			// Process the real-time records collected above.
-			for(TaskListEntry rec: tasklistRecs)
+			for(var entry: taskListEntries)
 			{
-				
-				processTasklistEntry(rec, dataCollection, rrhandle, badRecs, applicationId);
+				log.trace("Processing {}", entry);
+				processTasklistEntry(entry, dataCollection, rrhandle, badRecs, applicationId);
 			}
 
 			dataCollection.setTasklistHandle(rrhandle);
@@ -1830,7 +1876,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 	}
 
 
-	private TaskListEntry rs2entry(ResultSet rs) throws SQLException
+	private OpenDcsTsEntry rs2entry(ResultSet rs) throws SQLException
 	{
 		var recNum = rs.getInt("record_num");
 		var loadingApplicationId = DbKey.createDbKey(rs, "loading_application_id");
@@ -1839,25 +1885,62 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		var failOdt = rs.getObject("fail_time", OffsetDateTime.class);
 		var failTime = failOdt != null ? failOdt.toInstant() : null;
 		var message = jsonColumnMapper != null ? jsonColumnMapper.map(rs, "message", null) : null;
-		return new TaskListEntry(recNum, loadingApplicationId, dataSource, time, failTime, message);
+		return new OpenDcsTsEntry(recNum, loadingApplicationId, dataSource, time, failTime, message);
 	}
 
-	private void processTasklistEntry(TasklistRec rec,
+	private Stream<TasklistRec> toRecs(TaskListEntry entry)
+	{
+		final ArrayList<TasklistRec> recs = new ArrayList<>();
+		final var tsId = DbKey.createDbKey((Long)entry.message().get("ts_id"));
+		final var start = Instant.ofEpochMilli((long)entry.message().get("begin"));
+		final var end = Instant.ofEpochMilli((long)entry.message().get("end"));
+		final var deleted = (boolean)entry.message().get("delete");
+		this.findTimeSeriesIdentifier(tsId)
+			.onSuccess(ts ->
+			{
+				var cts = new CTimeSeries(ts);
+				try
+				{
+					this.fillTimeSeries(cts, Date.from(start), Date.from(end), true, true, true);
+					for (int i = 0; i < cts.size(); i++)
+					{
+						var tv = cts.sampleAt(i);
+						if (tv != null)
+						{
+							recs.add(
+								new TasklistRec(
+									entry.recordNumber(), tsId, tv.tryGetDoubleValue(),
+									false, tv.getTime(), deleted, entry.dataSourceId().getValue(), tv.getFlags()
+								)
+							);
+						}
+					}
+				}
+				catch (DbIoException | BadTimeSeriesException ex) 
+				{
+					log.atWarn().setCause(ex).log("Unable to process task list entry {}", entry);
+				}
+			});
+
+		return recs.stream();
+	}
+
+	private void processTasklistEntry(OpenDcsTsEntry rec,
 		DataCollection dataCollection, RecordRangeHandle rrhandle,
-		ArrayList<Integer> badRecs, DbKey applicationId)
+		ArrayList<Long> badRecs, DbKey applicationId)
 		throws DbIoException
 	{
 		// Find time series if already in data collection.
 		// If not construct one and add it.
-		CTimeSeries cts = dataCollection.getTimeSeriesByUniqueSdi(rec.getSdi());
+		CTimeSeries cts = dataCollection.getTimeSeriesByUniqueSdi(rec.tsId());
 		if (cts == null)
 		{
 			try
 			{
-				TimeSeriesIdentifier tsid = getTimeSeriesIdentifier(rec.getSdi());
+				TimeSeriesIdentifier tsid = getTimeSeriesIdentifier(rec.tsId());
 				String tabsel = tsid.getPart("paramtype") + "." +
 					tsid.getPart("duration") + "." + tsid.getPart("version");
-				cts = new CTimeSeries(rec.getSdi(), tsid.getInterval(),
+				cts = new CTimeSeries(rec.tsId(), tsid.getInterval(),
 					tabsel);
 				cts.setModelRunId(-1);
 				cts.setTimeSeriesIdentifier(tsid);
@@ -1869,7 +1952,9 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 					log.trace("Deleting tasklist rec for '{}' because no dependent comps.",
 							  tsid.getUniqueString());
 					if (badRecs != null)
-						badRecs.add(rec.getRecordNum());
+					{
+						badRecs.add(rec.recordNumber());
+					}
 					return;
 				}
 
@@ -1880,36 +1965,51 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			}
 			catch(NoSuchObjectException ex)
 			{
-				log.atWarn().setCause(ex).log("Deleting tasklist rec for non-existent ts_code {}", rec.getSdi());
+				log.atWarn().setCause(ex).log("Deleting tasklist rec for non-existent ts_code {}", rec.tsId());
 				if (badRecs != null)
-					badRecs.add(rec.getRecordNum());
+					badRecs.add(rec.recordNumber());
 				return;
 			}
 		}
 		if (rrhandle != null)
-			rrhandle.addRecNum(rec.getRecordNum());
-
-		// Construct timed variable with appropriate flags & add it.
-		TimedVariable tv = new TimedVariable(rec.getValue());
-		tv.setTime(rec.getTimeStamp());
-		tv.setFlags((int)rec.getQualityCode());
-
-		if (!rec.isDeleted() && !rec.isValueWasNull())
 		{
-			VarFlags.setWasAdded(tv);
-			cts.addSample(tv);
-			// Remember which tasklist records are in this timeseries.
-			cts.addTaskListRecNum(rec.getRecordNum());
-			log.trace("Added value {} to time series {} flags=0x{} cwms qualcode=0x{}",
-					  tv, cts.getTimeSeriesIdentifier().getUniqueString(),
-					  Integer.toHexString(tv.getFlags()), Long.toHexString(rec.getQualityCode()));
+			rrhandle.addRecNum(rec.recordNumber());
 		}
-		else
+		var startDate = Date.from(rec.start());
+		var endDate = Date.from(rec.end());
+		try 
 		{
-			VarFlags.setWasDeleted(tv);
-			log.warn("Discarding deleted value {} for time series {} flags=0x{} cwms qualcode=0x{}",
+			fillTimeSeries(cts, startDate, endDate, true, true, true);
+		}
+		catch (DbIoException | BadTimeSeriesException ex)
+		{
+			throw new DbIoException("Unable to fill in time series.", ex);
+		}
+		// Construct timed variable with appropriate flags & add it.
+		int startIdx = cts.findNextIdx(startDate);
+		int endIdx = cts.findNextIdx(endDate);
+		for (int i = startIdx; i < endIdx; i++)
+		{
+			var tv = cts.sampleAt(i);
+			if (tv == null)
+			{
+				continue;
+			}
+			if (!rec.delete())
+			{
+				VarFlags.setWasAdded(tv);
+				cts.addTaskListRecNum(rec.recordNumber());
+				log.trace("Added value {} to time series {} flags=0x{} cwms qualcode=0x{}",
+					  tv, cts.getTimeSeriesIdentifier().getUniqueString(),
+					  Integer.toHexString(tv.getFlags()), Long.toHexString(tv.getFlags()));
+			}
+			else
+			{
+				VarFlags.setWasDeleted(tv);
+				log.warn("Discarding deleted value {} for time series {} flags=0x{} cwms qualcode=0x{}",
 					 tv, cts.getTimeSeriesIdentifier().getUniqueString(),
-					 Integer.toHexString(tv.getFlags()), Long.toHexString(rec.getQualityCode()));
+					 Integer.toHexString(tv.getFlags()), Long.toHexString(tv.getFlags()));
+			}
 		}
 	}
 

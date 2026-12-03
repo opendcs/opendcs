@@ -5,8 +5,12 @@ import java.util.Map;
 
 import decodes.sql.DbKey;
 
-public record TaskListEntry(long recordNumber, DbKey loadingApplicationId,
-    DbKey dataSourceId, Instant timeLoaded, Instant failTime, Map<String, Object> message)
+public interface TaskListEntry
 {
-    
+    long recordNumber();
+    DbKey loadingApplicationId();
+    DbKey dataSourceId();
+    Instant timeLoaded();
+    Instant failTime();
+    Map<String, Object> message();
 }

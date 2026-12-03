@@ -37,8 +37,22 @@ begin
   for i in 1..${NUM_TS_TABLES}
   loop
     tbl_name := to_char(i,'fm0000');
+    -- remove the old one
+    execute 'drop trigger if exists TS_NUM_' || tbl_name ||'_TRIG on TS_NUM_' || tbl_name;
 
-execute 'create or replace trigger TS_NUM_' || tbl_name || '_TRIG
-    after insert or update or delete on TS_NUM_' || tbl_name || ' for each statement execute procedure comp_trigger()';
+    execute 'create or replace trigger TS_NUM_' || tbl_name || '__INSERT_TRIG
+        after insert on TS_NUM_' || tbl_name || ' 
+        referencing NEW TABLE AS new_table
+        for each statement execute function comp_trigger()';
+
+    execute 'create or replace trigger TS_NUM_' || tbl_name || '_UPDATE_TRIG
+        after update on TS_NUM_' || tbl_name || ' 
+        referencing NEW TABLE AS new_table OLD TABLE AS old_table
+        for each statement execute function comp_trigger()';
+
+    execute 'create or replace trigger TS_NUM_' || tbl_name || '_DELETE_TRIG
+        after delete on TS_NUM_' || tbl_name || ' 
+        referencing OLD TABLE AS old_table
+        for each statement execute function comp_trigger()';
   end loop;
 end$$;

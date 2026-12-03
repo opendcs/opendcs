@@ -9,8 +9,8 @@ AS $$
 DECLARE
 	l_is_delete CHAR;
 	l_ts_id INTEGER;
-	l_start timestamp;
-	l_end timestamp;
+	l_start bigint;
+	l_end bigint;
 	l_flags INTEGER;
 	l_source_id INTEGER;
 	l_app_id_rec RECORD;
@@ -19,9 +19,10 @@ BEGIN
 	IF TG_OP = 'DELETE' THEN
 		return null;
 	END IF;
-	select min(sample_time)::bigint into l_start from inserted_rows;
-	select max(sample_time)::bigint into l_end from inserted_rows;
-	select ts_id into l_ts_id from inserted_rows;
+	select min(sample_time)::bigint into l_start from new_table;
+	select max(sample_time)::bigint into l_end from new_table;
+	select distinct(source_id) into l_source_id from new_table fetch next 1 rows only;
+	select ts_id into l_ts_id from new_table;
 	l_message := json_build_object(
 				'ts_id', l_ts_id,
 				'begin', l_start,
@@ -36,7 +37,7 @@ BEGIN
 	LOOP
 		
 		insert into cp_comp_tasklist(loading_application_id, source_id, message)
-		values (l_app_id_rec.loading_application_id, l_message);
+		values (l_app_id_rec.loading_application_id, l_source_id, l_message);
 	END LOOP;
 	return null;
 END;

@@ -107,7 +107,7 @@ public class DbComputation implements CompMetaData, CachableHasProperties
 	 * Temporary storage for the tasklist recnums that triggered this
 	 * execution of the computation.
 	 */
-	private HashSet<Integer> triggeringRecNums;
+	private HashSet<Long> triggeringRecNums;
 
 	/** New database attribute for db version 9 */
 	private DbKey groupId = Constants.undefinedId;
@@ -144,7 +144,7 @@ public class DbComputation implements CompMetaData, CachableHasProperties
 		algorithmId = Constants.undefinedId;
 		algorithmName = null;
 		modelRunId = Constants.undefinedIntKey;
-		triggeringRecNums = new HashSet<Integer>();
+		triggeringRecNums = new HashSet<>();
 		groupId = Constants.undefinedId;
 		group = null;
 		groupName = null;
@@ -596,7 +596,7 @@ public class DbComputation implements CompMetaData, CachableHasProperties
 
 	public DbAlgorithmExecutive getExecutive() { return executive; }
 
-	public HashSet<Integer> getTriggeringRecNums() { return triggeringRecNums;}
+	public HashSet<Long> getTriggeringRecNums() { return triggeringRecNums;}
 
 	public DbKey getGroupId()
 	{
