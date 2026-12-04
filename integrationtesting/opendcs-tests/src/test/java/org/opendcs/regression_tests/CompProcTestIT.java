@@ -110,7 +110,7 @@ public class CompProcTestIT extends AppTestBase
      * https://github.com/opendcs/opendcs/discussions/348
      */
     @Test
-    @TsdbAppRequired(app = ComputationApp.class, appName="compproc_regtest", args = "-Dopendcs.computations.getNew.interval.milliseconds=500")
+    @TsdbAppRequired(app = ComputationApp.class, appName="compproc_regtest"/*, args = "-Dopendcs.computations.getNew.interval.milliseconds=500"*/)
     @ComputationConfigurationRequired({"shared/loading-apps.xml", "CompProc/Precip/comps.xml"})
     public void test_incremental_precip() throws Exception
     {

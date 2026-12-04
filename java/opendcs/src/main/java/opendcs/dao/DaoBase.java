@@ -471,7 +471,7 @@ public class DaoBase implements DaiBase
     {
         int index=1;
 
-        for( Object param: parameters)
+        for (Object param: parameters)
         {
             if (param instanceof Integer)
             {
@@ -622,7 +622,12 @@ public class DaoBase implements DaiBase
             int count = 0;
             for (ValueType v: values)
             {
-                bind(stmt, bindingFunction.apply(v));
+                var binds = bindingFunction.apply(v);
+                if (binds == null)
+                {
+                    continue;
+                }
+                bind(stmt, binds);
                 stmt.addBatch();
                 if(++count % batchSize == 0)
                 {

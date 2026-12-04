@@ -50,6 +50,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.spi.LoggingEventBuilder;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import decodes.cwms.CwmsFlags;
 import decodes.cwms.CwmsTsId;
 import decodes.db.Constants;
@@ -106,7 +111,12 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 	private long lastTsidCacheRead = 0L;
 
-	private ColumnMapper<Map<String,Object>> jsonColumnMapper;
+	private static final ObjectMapper jsonMapper = new ObjectMapper();
+
+	static
+	{
+		jsonMapper.enable(DeserializationFeature.USE_LONG_FOR_INTS);
+	}
 
 	public static final long MSEC_PER_UTC_DAY = 24 * 3600 * 1000L;
 
@@ -125,26 +135,6 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		dataTypeDAO = tsdb.makeDataTypeDAO();
 		suffixFmt.setMinimumIntegerDigits(4);
 		suffixFmt.setGroupingUsed(false);
-		jsonColumnMapper = tsdb.getOdcsDatabase().map(db ->
-		{
-			ColumnMapper<Map<String,Object>> ret = null;
-			try (var tx = db.newTransaction())
-			{
-				var h = tx.connection(Handle.class).orElse(null);
-				if (h != null)
-				{
-					ret = h.getConfig(ColumnMappers.class)
-						   .findFor(new GenericType<Map<String,Object>>(){})
-						   .orElse(null);
-				}
-			}
-			catch (OpenDcsDataException ex)
-			{
-				log.atError().setCause(ex).log("Unable to aquire Json Column Mapper instance.");
-			}
-			return ret;
-		}
-		).orElse(null);
 	}
 
 	@Override
@@ -731,8 +721,8 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 				tv.setFlags(tv.getFlags() & ~(VarFlags.TO_DELETE|VarFlags.TO_WRITE));
 		}
 
-		int numNew = 0;
-		int numUpdated = 0;
+		AtomicInteger numNew = new AtomicInteger(0);
+		AtomicInteger numUpdated = new AtomicInteger(0);
 		int numDeleted = 0;
 		AtomicInteger numProtected = new AtomicInteger(0);
 		int numNoOverwrite = 0;
@@ -772,55 +762,84 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		// Difference between CWMS and OpenTSDB: OpenTSDB stores flags exactly
 		// as they are defined in CwmsFlags.java. CWMS shifts them around on
 		// read and write.
-		final var query = String.format("""
+		final var insertQuery = String.format("""
 			insert into %s(TS_ID, SAMPLE_TIME, TS_VALUE, FLAGS, SOURCE_ID, DATA_ENTRY_TIME)
 			values(?, ?, ?, ?, ?, ?)
 		""", tableName);
-
-		// + tsid.getKey()
-		// 					+ ", " + db.sqlDate(tv2write.getTime())
-		// 					+ ", " + (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
-		// 					          : sqlString(tv2write.getStringValue()))
-		// 					+ ", " + flags
-		// 					+ ", " + tvSourceId
-		// 					+ ", " + db.sqlDate(now) + ")"
-		log.trace("Executing {} as batch of size 500 per", query);
+		final var updateQuery = String.format("""
+			update %s set ts_value = ?, flags = ?, source_id = ?, data_entry_time = ? where ts_id = ? and sample_time = ?
+			""", tableName);
+				
+		log.trace("Executing {} as batch of size 500 per", insertQuery);
 		final ArrayList<TimedVariable> toUpdate = new ArrayList<>();
 		try
 		{
-			doModifyBatch(query, tv2write ->
+		this.inTransaction(dao -> {
+			try
 			{
-				if (tv2write == null || !VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write))
+				dao.doModifyBatch(insertQuery, tv2write ->
 				{
-					return null;
-				}
-				var dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
-				if (dbTv != null && (dbTv.getFlags() & CwmsFlags.PROTECTED) != 0)
-				{
-					log.warn("DB Value for {} at time {} is protected. Cannot modify!",
-							 tsid.getUniqueString(), dbTv.getTime());
-					numProtected.incrementAndGet();
-				}
-				else if (dbTv != null)
-				{
-					toUpdate.add(tv2write);
-				}
-				ArrayList<Object> binds = new ArrayList<>();
-				binds.add(ts.getSDI());
-				binds.add(tv2write.getTime());
-				binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
-				binds.add(tv2write.getFlags());
-				DbKey sourceId = tv2write.getSourceId();
+					if (tv2write == null || !VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write))
+					{
+						return null;
+					}
+					var dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
+					if (dbTv != null && (dbTv.getFlags() & CwmsFlags.PROTECTED) != 0)
+					{
+						log.warn("DB Value for {} at time {} is protected. Cannot modify!",
+								tsid.getUniqueString(), dbTv.getTime());
+						numProtected.incrementAndGet();
+						return null;
+					}
+					else if (dbTv != null)
+					{
+						toUpdate.add(tv2write);
+						return null;
+					}
+					log.trace("binding for insert {}", tv2write);
+					ArrayList<Object> binds = new ArrayList<>();
+					binds.add(ts.getSDI());
+					binds.add(tv2write.getTime());
+					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
+					binds.add(tv2write.getFlags());
+					DbKey sourceId = tv2write.getSourceId();
 
-				binds.add(DbKey.isNull(sourceId) ? daoSourceId : sourceId);
-				binds.add(now);
-				return binds.toArray(new Object[0]);
-			}, ts.getAll(), 500);
+					binds.add(DbKey.isNull(sourceId) ? daoSourceId : sourceId);
+					binds.add(now);
+					numNew.incrementAndGet();
+					return binds.toArray(new Object[0]);
+				}, ts.getAll(), 500);
+
+				dao.doModifyBatch(updateQuery, tv2write ->
+				{
+					log.trace("binding for update {}", tv2write);
+					ArrayList<Object> binds = new ArrayList<>();
+					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
+					binds.add(tv2write.getFlags());
+					DbKey sourceId = tv2write.getSourceId();
+
+					binds.add(DbKey.isNull(sourceId) ? daoSourceId : sourceId);
+					binds.add(now);
+					binds.add(ts.getSDI());
+					binds.add(tv2write.getTime());
+					numUpdated.incrementAndGet();
+					return binds.toArray(new Object[0]);
+				},
+				toUpdate,
+				500
+				);
+			}
+			catch (SQLException ex)
+			{
+				throw new DbIoException("Unable to save time series values.", ex);
+			}
+		});
 		}
-		catch (SQLException ex)
+		catch (Exception ex)
 		{
-			throw new DbIoException("Unable to save time series values.", ex);
+			throw new DbIoException("Unable to save times series values", ex);
 		}
+
 		// for (int idx = 0; idx < ts.size(); idx++)
 		// {
 		// 	TimedVariable tv2write = ts.sampleAt(idx);
@@ -1804,13 +1823,13 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		}
 
 		// 2nd query gets tasklist recs within record_num range.
-		String getTaskListStmtQuery = """
-			select a.RECORD_NUM, a.loading_application_id, a.source_id, a.time_loaded, a.fail_time, a.message
+		String getTaskListStmtQuery = String.format("""
+			select a.RECORD_NUM, a.loading_application_id, a.source_id, a.time_loaded, a.fail_time, a.message%s
 			from CP_COMP_TASKLIST a 
 			where a.LOADING_APPLICATION_ID = ?
 			order by record_num asc
 			fetch next ? rows only
-		""";
+		""", db.isOracle() ? "" : "::text");
 		
 		args.add(applicationId);
 		args.add(maxTake);
@@ -1878,51 +1897,24 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 	private OpenDcsTsEntry rs2entry(ResultSet rs) throws SQLException
 	{
-		var recNum = rs.getInt("record_num");
-		var loadingApplicationId = DbKey.createDbKey(rs, "loading_application_id");
-		var dataSource = DbKey.createDbKey(rs, "source_id");
-		var time = rs.getObject("time_loaded", OffsetDateTime.class).toInstant();
-		var failOdt = rs.getObject("fail_time", OffsetDateTime.class);
-		var failTime = failOdt != null ? failOdt.toInstant() : null;
-		var message = jsonColumnMapper != null ? jsonColumnMapper.map(rs, "message", null) : null;
-		return new OpenDcsTsEntry(recNum, loadingApplicationId, dataSource, time, failTime, message);
-	}
+		try
+		{
+			var recNum = rs.getInt("record_num");
+			var loadingApplicationId = DbKey.createDbKey(rs, "loading_application_id");
+			var dataSource = DbKey.createDbKey(rs, "source_id");
+			var time = rs.getObject("time_loaded", OffsetDateTime.class).toInstant();
+			var failOdt = rs.getObject("fail_time", OffsetDateTime.class);
+			var failTime = failOdt != null ? failOdt.toInstant() : null;
+			
 
-	private Stream<TasklistRec> toRecs(TaskListEntry entry)
-	{
-		final ArrayList<TasklistRec> recs = new ArrayList<>();
-		final var tsId = DbKey.createDbKey((Long)entry.message().get("ts_id"));
-		final var start = Instant.ofEpochMilli((long)entry.message().get("begin"));
-		final var end = Instant.ofEpochMilli((long)entry.message().get("end"));
-		final var deleted = (boolean)entry.message().get("delete");
-		this.findTimeSeriesIdentifier(tsId)
-			.onSuccess(ts ->
-			{
-				var cts = new CTimeSeries(ts);
-				try
-				{
-					this.fillTimeSeries(cts, Date.from(start), Date.from(end), true, true, true);
-					for (int i = 0; i < cts.size(); i++)
-					{
-						var tv = cts.sampleAt(i);
-						if (tv != null)
-						{
-							recs.add(
-								new TasklistRec(
-									entry.recordNumber(), tsId, tv.tryGetDoubleValue(),
-									false, tv.getTime(), deleted, entry.dataSourceId().getValue(), tv.getFlags()
-								)
-							);
-						}
-					}
-				}
-				catch (DbIoException | BadTimeSeriesException ex) 
-				{
-					log.atWarn().setCause(ex).log("Unable to process task list entry {}", entry);
-				}
-			});
-
-		return recs.stream();
+			var message = jsonMapper.readValue(rs.getString("message"), new TypeReference<Map<String, Object>>() {});
+			log.info("got {}", message);
+			return new OpenDcsTsEntry(recNum, loadingApplicationId, dataSource, time, failTime, message);
+		}
+		catch (JsonProcessingException ex)
+		{
+			throw new SQLException("Unable to parse message", ex);
+		}
 	}
 
 	private void processTasklistEntry(OpenDcsTsEntry rec,

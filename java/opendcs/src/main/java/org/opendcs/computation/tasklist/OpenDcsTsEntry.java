@@ -20,7 +20,7 @@ public record OpenDcsTsEntry(long recordNumber, DbKey loadingApplicationId,
             DbKey.createDbKey((Long)message.get("ts_id")),
             Instant.ofEpochMilli((long)message.get("begin")),
             Instant.ofEpochMilli((long)message.get("end")),
-            (boolean)message.get("delete")
+            message.get("delete").equals("N") ? true : false
         );
     }
 }

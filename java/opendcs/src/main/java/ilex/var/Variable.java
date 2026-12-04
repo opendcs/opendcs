@@ -471,9 +471,17 @@ public class Variable implements IVariable, IFlags
 	/**
 	* @return value as a string.
 	*/
+	@Override
 	public String toString( )
 	{
 		return getStringValue();
+	}
+
+	public String metaDataString()
+	{
+		return " flags = "
+				+ this.flags + "(0x" + Integer.toHexString(flags)
+				+ "), sourceId = " + this.sourceId;
 	}
 
 	/**

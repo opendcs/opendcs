@@ -22,10 +22,13 @@ create table cp_comp_tasklist(
 );
 
 create unique index cp_comp_tasklist_idx_app
-    on cp_comp_tasklist(loading_application_id, record_num);
+    on cp_comp_tasklist(loading_application_id, record_num)
+;
 
-create unique index cp_comp_tasklist_idx_time
-    on cp_comp_tasklist(loading_application_id, time_loaded);
+create index cp_comp_tasklist_idx_time
+    on cp_comp_tasklist
+    using brin(loading_application_id, time_loaded)
+;
 
 
 do $$

@@ -38,6 +38,7 @@ BEGIN
 		
 		insert into cp_comp_tasklist(loading_application_id, source_id, message)
 		values (l_app_id_rec.loading_application_id, l_source_id, l_message);
+		raise notice 'Added % for app % from source %', l_message, l_app_id_rec.loading_application_id, l_source_id;
 	END LOOP;
 	return null;
 END;
