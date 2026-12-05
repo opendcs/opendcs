@@ -1971,7 +1971,8 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		var endDate = Date.from(rec.end());
 		try 
 		{
-			fillTimeSeries(cts, startDate, endDate, true, true, true);
+			int added = fillTimeSeries(cts, startDate, endDate, true, true, true);
+			log.trace("Added {} additional timeseries to {}", added, cts.getDisplayName());
 		}
 		catch (DbIoException | BadTimeSeriesException ex)
 		{
@@ -1980,7 +1981,8 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		// Construct timed variable with appropriate flags & add it.
 		int startIdx = cts.findNextIdx(startDate);
 		int endIdx = cts.findNextIdx(endDate);
-		for (int i = startIdx; i < endIdx; i++)
+		log.trace("Going from index {} to {} to set appropriate flags", startIdx, endIdx);
+		for (int i = startIdx; i <= endIdx; i++)
 		{
 			var tv = cts.sampleAt(i);
 			if (tv == null)
