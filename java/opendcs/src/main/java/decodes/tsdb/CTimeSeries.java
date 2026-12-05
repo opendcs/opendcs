@@ -16,6 +16,7 @@
 package decodes.tsdb;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Date;
 import java.util.Collections;
@@ -70,7 +71,7 @@ public class CTimeSeries
     private ArrayList<TimedVariable> vars;
 
     /** For tracking tasklist records of computations. */
-    private ArrayList<Integer> taskListRecNums; // Note these ARE integers, not DbKey.
+    private ArrayList<Long> taskListRecNums; // Note these ARE integers, not DbKey. <- we're doing Longs now
 
     /** timeseries  name .used for customised timeseries name in tables and plots **/
     private String briefDescription;
@@ -118,7 +119,7 @@ public class CTimeSeries
         vars = new ArrayList<TimedVariable>();
         unitsAbbr = "unknown";
         dependentCompIds = null;
-        taskListRecNums = new ArrayList<Integer>();
+        taskListRecNums = new ArrayList<>();
     }
 
     public CTimeSeries(TimeSeriesIdentifier tsId)
@@ -134,7 +135,7 @@ public class CTimeSeries
         unitsAbbr = "unknown";
         this.displayName = tsId.getDisplayName();
         dependentCompIds = null;
-        taskListRecNums = new ArrayList<Integer>();
+        taskListRecNums = new ArrayList<>();
         setTimeSeriesIdentifier(tsId);
     }
 
@@ -700,10 +701,10 @@ public class CTimeSeries
     }
 
     /** @return the list of tasklist record nums used to populate this ts. */
-    public ArrayList<Integer> getTaskListRecNums() { return taskListRecNums; }
+    public ArrayList<Long> getTaskListRecNums() { return taskListRecNums; }
 
     /** Adds a recnum to the list of tasklist record nums. */
-    public void addTaskListRecNum(int recnum) { taskListRecNums.add(recnum); }
+    public void addTaskListRecNum(long recnum) { taskListRecNums.add(recnum); }
 
     /** Clears the list of tasklist record nums. */
     public void clearTaskListRecNums() { taskListRecNums.clear(); }
@@ -740,5 +741,10 @@ public class CTimeSeries
     public void setProperty(String name, String value)
     {
         props.setProperty(name, value);
+    }
+
+    public Collection<TimedVariable> getAll()
+    {
+        return Collections.unmodifiableCollection(this.vars);
     }
 }

@@ -28,6 +28,8 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import decodes.sql.DbKey;
 import decodes.tsdb.alarm.AlarmLimitSet;
@@ -101,6 +103,8 @@ public class ComputationApp extends TsdbAppTemplate
 	private String hostname;
 	private int compsTried = 0;
 	private int compErrors = 0;
+
+	private final ExecutorService executor = Executors.newFixedThreadPool(3); // arbitrary number at this time.
 
 	private BooleanToken regressionTestModeArg = new BooleanToken("T", "Regression Test Mode",
 		"", TokenOptions.optSwitch, false);
@@ -360,7 +364,9 @@ public class ComputationApp extends TsdbAppTemplate
 					}
 					// In Regression Test Mode, exit after 5 sec of idle
 					if (!dataCollection.isEmpty())
+					{
 						lastDataTime = System.currentTimeMillis();
+					}
 					else if (regressionTestModeArg.getValue()
 					 && System.currentTimeMillis() - lastDataTime > 10000L)
 					{
@@ -373,10 +379,12 @@ public class ComputationApp extends TsdbAppTemplate
 					if (!dataCollection.isEmpty())
 					{
 						action = "Resolving computations";
+						log.trace(action);
 						DbComputation[] comps = resolver.resolve(dataCollection);
 
 						action = "Applying computations";
-						try (ComputationExecution execution = new ComputationExecution(db))
+						log.trace("Applying {} computations", comps.length);
+						try (ComputationExecution execution = new ComputationExecution(db, executor))
 						{
 							ComputationExecution.CompResults results = execution.execute(List.of(comps), dataCollection,
 							dc ->

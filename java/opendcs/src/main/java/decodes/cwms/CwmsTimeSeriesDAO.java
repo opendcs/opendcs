@@ -1464,7 +1464,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         DbKey applicationId) throws DbIoException, SQLException
     {
         RecordRangeHandle rrhandle = new RecordRangeHandle(applicationId);
-        ArrayList<Integer> badRecs = new ArrayList<>();
+        ArrayList<Long> badRecs = new ArrayList<>();
 
         for(TasklistRec rec : tasklistRecs)
         {
@@ -1511,7 +1511,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
     private void processTasklistEntry(TasklistRec rec,
         DataCollection dataCollection, RecordRangeHandle rrhandle,
-        ArrayList<Integer> badRecs, DbKey applicationId)
+        ArrayList<Long> badRecs, DbKey applicationId)
         throws DbIoException
     {
         // Find time series if already in data collection.
