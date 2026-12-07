@@ -2,9 +2,8 @@
 <CompMetaData>
   <Algorithm name="InflowEstimationAlgo">
     <Comment>
-      Reservoir Inflow calculation based on an algorithm developed by NWP,
-      Which utilizes storage change, releases, and additional outflows to calculate release
-      based on the output time series duration.
+      Estimates reservoir inflow over the output duration from storage change, release,
+      and additional outflows. Based on an algorithm developed by NWP.
     </Comment>
     <ExecClass>decodes.cwms.algo.InflowEstimationAlgo</ExecClass>
     <AlgoProperty name="stagePoolStorageRating"></AlgoProperty>
@@ -44,7 +43,9 @@
     </AlgoParm>
   </Algorithm>
   <Computation name="3HourInflowEstimationAlgo">
-    <Comment></Comment>
+    <Comment>Checks three-hour inflow from direct storage, direct release,
+      and evaporation outflow.
+    </Comment>
     <Enabled>false</Enabled>
     <AlgorithmName>InflowEstimationAlgo</AlgorithmName>
     <LastModified>2025-08-15 15:15:19 PDT</LastModified>
