@@ -17,37 +17,50 @@ package org.opendcs.odcsapi.sec;
 
 import java.io.Serializable;
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Set;
+import java.util.Map;
 
 import org.opendcs.database.model.User;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Schema (description = "user principal object.")
 public final class OpenDcsPrincipal implements Principal, Serializable
 {
 	public static final String USER_PRINCIPAL_SESSION_ATTRIBUTE = "opendcs-user-principal";
 	private static final long serialVersionUID = -2116796045388257540L;
+	@JsonIgnoreProperties({"roles"})
+	@JsonUnwrapped
+	@SuppressWarnings ("java:S1948") // User is serializable just doesn't get seen as such
 	private final User user;
 
-	private final Set<OpenDcsApiRoles> roles;
+	private final Map<String, ArrayList<OpenDcsApiRole>> roles;
 
-	public OpenDcsPrincipal(User user, Set<OpenDcsApiRoles> roles)
+	public OpenDcsPrincipal(User user, Map<String, ArrayList<OpenDcsApiRole>> roles)
 	{
 		this.user = user;
-		this.roles = Collections.unmodifiableSet(roles);
+		this.roles = Collections.unmodifiableMap(roles);
 	}
 
+	@JsonIgnore
 	@Override
 	public String getName()
 	{
 		return user.email;
 	}
 
+	@JsonIgnore
 	public User getUser()
 	{
 		return this.user;
 	}
 
-	public Set<OpenDcsApiRoles> getRoles()
+	public Map<String, ArrayList<OpenDcsApiRole>> getRoles()
 	{
 		return roles;
 	}

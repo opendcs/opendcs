@@ -54,7 +54,7 @@ final class InflowEstimationAlgoMathTest
 				30 * 60, 10.0,
 				2 * HOUR_SECONDS, 40.0,
 				THREE_HOURS_SECONDS, 70.0);
-
+        // Do not calculate an arithmetic mean here: the observations cover unequal durations.
 		// The values 10, 40, and 70 cover 30, 90, and 60 minutes respectively.
 		// (10 * 0.5 + 40 * 1.5 + 70 * 1.0) / 3.0 = 45 cms.
 		assertEquals(45.0, InflowEstimationAlgo.averageEndOfPeriodValues(release, END, THREE_HOURS_SECONDS), 1e-9);

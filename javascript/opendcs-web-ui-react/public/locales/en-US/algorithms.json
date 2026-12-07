@@ -16,7 +16,8 @@
     "copy_for": "Copy algorithm {{id}}",
     "delete_for": "Delete algorithm {{id}}",
     "cancel_for": "Cancel editing algorithm {{id}}",
-    "save_for": "Save algorithm {{id}}"
+    "save_for": "Save algorithm {{id}}",
+    "save_error": "Save failed. Please check your entries and try again."
   },
   "check_new": {
     "button": "Check for New",
@@ -35,11 +36,12 @@
     "input": "Input",
     "output": "Output",
     "add_parm": "Add Parameter",
-    "save_parm": "Save parameter",
-    "cancel_parm": "Cancel parameter edit",
+    "new_role": "new role {{n}}",
+    "save_parm": "Save parameter {{name}}",
+    "cancel_parm": "Cancel parameter edit {{name}}",
     "edit_for": "Edit parameter {{name}}",
     "delete_for": "Delete parameter {{name}}",
-    "roleName_input": "Parameter role name",
-    "parmType_input": "Parameter type"
+    "roleName_input": "Parameter role name for {{name}}",
+    "parmType_input": "Parameter type for {{name}}"
   }
 }

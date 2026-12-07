@@ -16,7 +16,8 @@
     "copy_for": "Algorithmus {{id}} kopieren",
     "delete_for": "Algorithmus {{id}} löschen",
     "cancel_for": "Bearbeitung von Algorithmus {{id}} abbrechen",
-    "save_for": "Algorithmus {{id}} speichern"
+    "save_for": "Algorithmus {{id}} speichern",
+    "save_error": "Speichern fehlgeschlagen. Bitte Eingaben prüfen und erneut versuchen."
   },
   "check_new": {
     "button": "Neue suchen",
@@ -35,11 +36,12 @@
     "input": "Eingabe",
     "output": "Ausgabe",
     "add_parm": "Parameter hinzufügen",
-    "save_parm": "Parameter speichern",
-    "cancel_parm": "Parameterbearbeitung abbrechen",
+    "new_role": "neue Rolle {{n}}",
+    "save_parm": "Parameter speichern {{name}}",
+    "cancel_parm": "Parameterbearbeitung abbrechen {{name}}",
     "edit_for": "Parameter {{name}} bearbeiten",
     "delete_for": "Parameter {{name}} löschen",
-    "roleName_input": "Parameter-Rollenname",
-    "parmType_input": "Parametertyp"
+    "roleName_input": "Parameter-Rollenname für {{name}}",
+    "parmType_input": "Parametertyp für {{name}}"
   }
 }

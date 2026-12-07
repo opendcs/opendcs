@@ -1,3 +1,17 @@
+/*
+ *  Copyright 2025-2026 OpenDCS Consortium and its Contributors
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License")
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
 package org.opendcs.odcsapi.res;
 
 import java.sql.Date;
@@ -14,10 +28,8 @@ import decodes.db.DecodesScript;
 import decodes.db.EquipmentModel;
 import decodes.db.Platform;
 import decodes.db.PlatformConfig;
-import decodes.db.PlatformList;
 import decodes.db.PlatformSensor;
 import decodes.db.PlatformStatus;
-import decodes.db.RoutingSpec;
 import decodes.db.ScheduleEntry;
 import decodes.db.ScriptSensor;
 import decodes.db.Site;
@@ -42,11 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.when;
 import static org.opendcs.odcsapi.res.PlatformResources.map;
-import static org.opendcs.odcsapi.res.PlatformResources.statusListMap;
+import static org.opendcs.odcsapi.res.PlatformResources.mapRef;
 
 @ExtendWith(MockitoExtension.class)
 final class PlatformResourcesTest
@@ -62,7 +71,7 @@ final class PlatformResourcesTest
 	{
 		DbKey platId1 = DbKey.createDbKey(556774L);
 		DbKey platId2 = DbKey.createDbKey(557774L);
-		PlatformList platformList = new PlatformList();
+		ArrayList<Platform> platformList = new ArrayList<>();
 		Platform plat1 = new Platform();
 		plat1.setAgency("USGS");
 		plat1.setDescription("Platform 1");
@@ -170,10 +179,19 @@ final class PlatformResourcesTest
 		scripts2.add(script2);
 		config2.decodesScripts = scripts2;
 		plat2.setConfig(config2);
+		Site site2 = new Site();
+		site2.setId(DbKey.createDbKey(9987L));
+		SiteName cwmsName = new SiteName(site2, "CWMS");
+		cwmsName.setNameValue("ACIA");
+		site2.addName(cwmsName);
+		SiteName nwshb5Name = new SiteName(site2, "NWSHB5");
+		nwshb5Name.setNameValue("ABRN1");
+		site2.addName(nwshb5Name);
+		plat2.setSite(site2);
 		platformList.add(plat1);
 		platformList.add(plat2);
 
-		List<ApiPlatformRef> platRefs = map(platformList);
+		List<ApiPlatformRef> platRefs = platformList.stream().map(p -> mapRef(p)).toList();
 
 		assertNotNull(platRefs);
 		assertFalse(platRefs.isEmpty());
@@ -227,6 +245,11 @@ final class PlatformResourcesTest
 			assertNull(plat2.getSite());
 			assertEquals(DbKey.NullKey.getValue(), plat2Ref.getSiteId());
 		}
+		assertNotNull(plat1Ref.getSitenames());
+		assertTrue(plat1Ref.getSitenames().isEmpty());
+		assertEquals(2, plat2Ref.getSitenames().size());
+		assertEquals("ACIA", plat2Ref.getSitenames().get("CWMS"));
+		assertEquals("ABRN1", plat2Ref.getSitenames().get("NWSHB5"));
 	}
 
 	@Test
@@ -484,13 +507,6 @@ final class PlatformResourcesTest
 		ScheduleEntry entry = new ScheduleEntry("Test Entry");
 		entry.setRoutingSpecId(routingSpecId);
 
-		doAnswer(invocation -> {
-			Platform p = invocation.getArgument(0);
-			assertEquals(platformId, p.getId());
-			p.setSite(site);
-			return null;
-		}).when(dbIo).readPlatform(any(Platform.class));
-
 		List<PlatformStatus> statuses = new ArrayList<>();
 		PlatformStatus status = new PlatformStatus(platformId);
 		status.setDesignator("Platform Designator");
@@ -505,7 +521,7 @@ final class PlatformResourcesTest
 
 		statuses.add(status);
 
-		List<ApiPlatformStatus> apiStatus = statusListMap(dbIo, statuses);
+		var apiStatus = statuses.stream().map(PlatformResources::mapPlatformStatus).toList();
 
 		assertNotNull(apiStatus);
 		assertFalse(apiStatus.isEmpty());
@@ -517,16 +533,6 @@ final class PlatformResourcesTest
 		assertEquals(status.getLastRoutingSpecName(), apiStat.getRoutingSpecName());
 		assertEquals(status.getLastScheduleEntryStatusId().getValue(), apiStat.getLastRoutingExecId());
 
-		// Test with dbIo mocked to return a ScheduleEntry
-		when(dbIo.makeScheduleEntryDAO()).thenReturn(scheduleEntryDAO);
-		when(scheduleEntryDAO.readScheduleEntryByStatusId(scheduleEntryStatusId)).thenReturn(entry);
-		doAnswer(invocation -> {
-			RoutingSpec rs = invocation.getArgument(0);
-			assertEquals(routingSpecId, rs.getId());
-			rs.setName(routingSpecName);
-			return null;
-		}).when(dbIo).readRoutingSpec(any(RoutingSpec.class));
-
 		statuses = new ArrayList<>();
 		status = new PlatformStatus(platformId);
 		status.setDesignator("Platform Designator");
@@ -534,13 +540,14 @@ final class PlatformResourcesTest
 		status.setChecked(true);
 		status.setLastContactTime(Date.from(Instant.parse("2021-07-02T12:00:00Z")));
 		status.setSiteName(siteName);
+		status.setLastRoutingSpecName(routingSpecName);
 		status.setLastFailureCodes("System Failure 2");
 		status.setLastErrorTime(Date.from(Instant.parse("2021-07-01T12:00:00Z")));
 		status.setLastScheduleEntryStatusId(scheduleEntryStatusId);
 
 		statuses.add(status);
 
-		apiStatus = statusListMap(dbIo, statuses);
+		apiStatus = statuses.stream().map(PlatformResources::mapPlatformStatus).toList();
 
 		assertNotNull(apiStatus);
 		assertFalse(apiStatus.isEmpty());
@@ -553,7 +560,6 @@ final class PlatformResourcesTest
 		assertEquals(status.getLastScheduleEntryStatusId().getValue(), apiStat.getLastRoutingExecId());
 		assertEquals(status.getPlatformName(), apiStat.getPlatformName());
 		assertEquals(status.getPlatformId().getValue(), apiStat.getPlatformId());
-		assertEquals(siteId.getValue(), apiStat.getSiteId());
 	}
 
 	private static int iterSize(Iterator<?> it)

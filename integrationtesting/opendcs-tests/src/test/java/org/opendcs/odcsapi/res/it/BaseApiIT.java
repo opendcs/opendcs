@@ -20,10 +20,13 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
-import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import decodes.db.DatabaseException;
 import decodes.db.DatabaseIO;
@@ -53,7 +56,7 @@ import org.opendcs.fixtures.spi.Configuration;
 import org.opendcs.odcsapi.beans.ApiSite;
 import org.opendcs.fixtures.TomcatServer;
 import org.opendcs.odcsapi.res.ObjectMapperContextResolver;
-import org.opendcs.odcsapi.sec.OpenDcsApiRoles;
+import org.opendcs.odcsapi.sec.OpenDcsApiRole;
 import org.opendcs.odcsapi.sec.OpenDcsPrincipal;
 import org.opendcs.odcsapi.sec.basicauth.Credentials;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
@@ -68,6 +71,8 @@ import org.opendcs.fixtures.extensions.auth.KeyCloakTestExtension;
 import static io.restassured.RestAssured.given;
 import static java.util.stream.Collectors.joining;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.opendcs.odcsapi.util.ApiConstants.ORGANIZATION_HEADER;
 
@@ -147,7 +152,7 @@ public class BaseApiIT extends AppTestBase
 		return new JsonPath(resource);
 	}
 
-	void authenticate()
+	protected void authenticate()
 	{
 		final String COOKIE = "IntegrationTestAuthCookie";
 		String username = System.getProperty("DB_USERNAME");
@@ -156,7 +161,16 @@ public class BaseApiIT extends AppTestBase
 		if(session == null) {
 			throw new RuntimeException("Test Session Manager is unusable.");
 		}
-		OpenDcsPrincipal mcup = new OpenDcsPrincipal(new UserBuilder().withEmail(username).build(), EnumSet.allOf(OpenDcsApiRoles.class));
+
+		var user = new UserBuilder().withEmail(username).build();
+		var roles = Map.of(this.configuration.getDefaultOrganization().getName(),
+						   new ArrayList<>(List.of(
+							OpenDcsApiRole.ODCS_API_ADMIN,
+							OpenDcsApiRole.ODCS_API_GUEST,
+							OpenDcsApiRole.ODCS_API_REGISTERED,
+							OpenDcsApiRole.ODCS_API_USER
+						   )));
+		OpenDcsPrincipal mcup = new OpenDcsPrincipal(user, roles);
 		session.setAuthType("CLIENT-CERT");
 		session.setPrincipal(mcup);
 		session.setAttribute(OpenDcsPrincipal.USER_PRINCIPAL_SESSION_ATTRIBUTE, mcup);
@@ -173,7 +187,7 @@ public class BaseApiIT extends AppTestBase
 				.addHeader(ORGANIZATION_HEADER, organization)
 				.build();
 		//Check while passing in cookie
-		given()
+		var principal = given()
 			.log().ifValidationFails(LogDetail.ALL, true)
 			.accept(MediaType.APPLICATION_JSON)
 			.spec(authSpec)
@@ -185,10 +199,14 @@ public class BaseApiIT extends AppTestBase
 			.log().ifValidationFails(LogDetail.ALL, true)
 		.assertThat()
 			.statusCode(is(Response.Status.OK.getStatusCode()))
-		;
+		.extract().body();
+		final ObjectMapper mapper = new ObjectMapperContextResolver().getContext(OpenDcsPrincipal.class);
+		final var principalMapped = (JsonNode)assertDoesNotThrow(() -> mapper.valueToTree(mcup));
+		final var rolesFromMapped = assertDoesNotThrow(() -> mapper.treeToValue(principalMapped.get("roles"), Map.class));
+		assertEquals(rolesFromMapped, principal.jsonPath().getMap("roles"));
 	}
 
-	String getCookie()
+	protected String getCookie()
 	{
 		if (cookie == null)
 		{

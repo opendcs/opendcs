@@ -81,6 +81,7 @@ export const RoutingNetlistsTable: React.FC<RoutingNetlistsTableProperties> = ({
         key: "remove",
         icon: "bi-trash",
         variant: "danger",
+        confirm: true,
         aria: (row) => t("routing:remove_netlist", { name: row.name }),
         onClick: ({ row }) => onRemove(row.name),
       },
@@ -91,8 +92,9 @@ export const RoutingNetlistsTable: React.FC<RoutingNetlistsTableProperties> = ({
     if (!edit) return [];
     return [
       {
-        text: "+",
+        text: t("routing:add_netlists"),
         ariaLabel: t("routing:add_netlists"),
+        icon: "bi-plus-lg",
         onClick: () => setShowAddModal(true),
       },
     ];

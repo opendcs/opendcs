@@ -27,6 +27,42 @@ export interface ComputationParamsTableProps {
   onUpdate?: (oldRoleName: string, newParm: CompParm) => void;
 }
 
+/**
+ * This level of validation and understanding *SHOULD NOT* go here.
+ * However, we need something in place until ApiCompParm can be
+ * corrected for the required behavior and appropriate complexity.
+ * @param parm
+ * @returns
+ */
+function adjustCompParm(parm: CompParm): CompParm {
+  const ret = {
+    ...parm,
+  };
+
+  if (parm.siteName === undefined || parm.siteName === "") {
+    ret.siteId = -1;
+  }
+  if (parm.dataType === undefined || parm.dataType === "") {
+    ret.dataTypeId = -1;
+  }
+
+  if (
+    !ret.siteName ||
+    !ret.dataType ||
+    !ret.duration ||
+    !ret.interval ||
+    !ret.paramType ||
+    !ret.version ||
+    ret.siteId === -1 ||
+    ret.dataTypeId === -1
+  ) {
+    ret.tsKey = -1; // make sure the backend doesn't see a stale key.
+    // This would still exist if we're changing to a group computations.
+  }
+
+  return ret;
+}
+
 export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
   parms,
   edit = false,
@@ -99,7 +135,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                 name="algoRoleName"
                 defaultValue={row.algoRoleName ?? ""}
                 size="sm"
-                aria-label={t("computations:parms.roleName_input")}
+                aria-label={t("computations:parms.roleName_input", {
+                  name: row.algoRoleName,
+                })}
               />,
             ),
           read: (cell) =>
@@ -118,7 +156,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                 name="algoParmType"
                 defaultValue={row.algoParmType ?? "i"}
                 size="sm"
-                aria-label={t("computations:parms.parmType_input")}
+                aria-label={t("computations:parms.parmType_input", {
+                  name: row.algoRoleName,
+                })}
               >
                 {PARM_TYPES.map((pt) => (
                   <option key={pt.value} value={pt.value}>
@@ -140,7 +180,7 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
             combobox(
               "siteName",
               row.siteName ?? "",
-              t("computations:parms.site_input"),
+              t("computations:parms.site_input", { name: row.algoRoleName }),
               rowId,
             ),
           read: (cell) => readOptional(cell, "input"),
@@ -161,7 +201,7 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
             combobox(
               "dataType",
               row.dataType ?? "",
-              t("computations:parms.dataType_input"),
+              t("computations:parms.dataType_input", { name: row.algoRoleName }),
               rowId,
             ),
           read: (cell) => readOptional(cell, "input"),
@@ -177,7 +217,7 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
             combobox(
               "interval",
               row.interval ?? "",
-              t("computations:parms.interval_input"),
+              t("computations:parms.interval_input", { name: row.algoRoleName }),
               rowId,
               intervalOptions,
             ),
@@ -194,7 +234,7 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
             combobox(
               "paramType",
               row.paramType ?? "",
-              t("computations:parms.paramType_input"),
+              t("computations:parms.paramType_input", { name: row.algoRoleName }),
               rowId,
             ),
           read: (cell) => readOptional(cell, "input"),
@@ -210,7 +250,7 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
             combobox(
               "duration",
               row.duration ?? "",
-              t("computations:parms.duration_input"),
+              t("computations:parms.duration_input", { name: row.algoRoleName }),
               rowId,
             ),
           read: (cell) => readOptional(cell, "input"),
@@ -226,7 +266,7 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
             combobox(
               "version",
               row.version ?? "",
-              t("computations:parms.version_input"),
+              t("computations:parms.version_input", { name: row.algoRoleName }),
               rowId,
             ),
           read: (cell) => readOptional(cell, "input"),
@@ -245,7 +285,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                 name="deltaT"
                 defaultValue={row.deltaT ?? 0}
                 size="sm"
-                aria-label={t("computations:parms.deltaT_input")}
+                aria-label={t("computations:parms.deltaT_input", {
+                  name: row.algoRoleName,
+                })}
               />,
             ),
           read: (cell) => {
@@ -267,7 +309,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                 name="deltaTUnits"
                 defaultValue={row.deltaTUnits ?? "Seconds"}
                 size="sm"
-                aria-label={t("computations:parms.deltaTUnits_input")}
+                aria-label={t("computations:parms.deltaTUnits_input", {
+                  name: row.algoRoleName,
+                })}
               >
                 {deltaTUnits.map((option) => (
                   <option key={option} value={option}>
@@ -296,7 +340,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                       size="sm"
                       name="unitsAbbr"
                       current={row.unitsAbbr ?? ""}
-                      aria-label={t("computations:parms.units_input")}
+                      aria-label={t("computations:parms.units_input", {
+                        name: row.algoRoleName,
+                      })}
                     />
                   </QueryClientProvider>,
                 )
@@ -306,7 +352,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                     size="sm"
                     name="unitsAbbr"
                     defaultValue={row.unitsAbbr ?? ""}
-                    aria-label={t("computations:parms.units_input")}
+                    aria-label={t("computations:parms.units_input", {
+                      name: row.algoRoleName,
+                    })}
                   />,
                 ),
           read: (cell) => readOptional(cell, "select, input"),
@@ -324,7 +372,9 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
                 name="ifMissing"
                 defaultValue={row.ifMissing ?? "FAIL"}
                 size="sm"
-                aria-label={t("computations:parms.ifMissing_input")}
+                aria-label={t("computations:parms.ifMissing_input", {
+                  name: row.algoRoleName,
+                })}
               >
                 {ifMissingActions.map((option) => (
                   <option key={option} value={option}>
@@ -340,12 +390,16 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
     ];
   }, [t, intervalOptions, deltaTUnits, ifMissingActions, unitsReady, queryClient]);
 
-  const newTemplate = (): CompParm => ({
-    algoParmType: "i",
-    deltaT: 0,
-    deltaTUnits: "Seconds",
-    ifMissing: "FAIL",
-  });
+  const newTemplate = (id: number): CompParm => {
+    const ret: CompParm = {
+      algoRoleName: "newRole" + Math.abs(id), // we aren't using id numbers as database id, so use positive numbers
+      algoParmType: "i",
+      deltaT: 0,
+      deltaTUnits: "Seconds",
+      ifMissing: "FAIL",
+    };
+    return ret;
+  };
 
   return (
     <AppDataTable<CompParm, string>
@@ -353,27 +407,38 @@ export const ComputationParamsTable: React.FC<ComputationParamsTableProps> = ({
       getId={(p) => p.algoRoleName ?? ""}
       columns={columns}
       actionsLabel={t("translation:actions")}
+      addNew={
+        edit
+          ? {
+              template: newTemplate,
+              ariaLabel: t("computations:parms.add_parm"),
+            }
+          : undefined
+      }
       inlineEdit={
         edit
           ? {
               onSave: (original, updated) => {
                 if (!(updated.algoRoleName ?? "").trim()) return false;
-                onUpdate?.(original.algoRoleName ?? "", updated);
+
+                const adjusted = adjustCompParm(updated);
+
+                onUpdate?.(original.algoRoleName ?? "", adjusted);
               },
               onAdd: (created) => {
                 if (!(created.algoRoleName ?? "").trim()) return false;
                 onAdd?.(created);
               },
               onRemove: (row) => onRemove?.(row.algoRoleName ?? ""),
-              newTemplate,
               labels: {
                 edit: (row) =>
                   t("computations:parms.edit_for", { name: row.algoRoleName }),
                 remove: (row) =>
                   t("computations:parms.delete_for", { name: row.algoRoleName }),
-                save: () => t("computations:parms.save_parm"),
-                cancel: () => t("computations:parms.cancel_parm"),
-                add: t("computations:parms.add_parm"),
+                save: (row) =>
+                  t("computations:parms.save_parm", { name: row.algoRoleName }),
+                cancel: (row) =>
+                  t("computations:parms.cancel_parm", { name: row.algoRoleName }),
               },
             }
           : undefined

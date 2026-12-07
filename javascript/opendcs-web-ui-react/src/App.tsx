@@ -14,11 +14,13 @@ import { Presentations } from "./pages/decodes/presentations";
 import { Schedules } from "./pages/schedule";
 import { Algorithms } from "./pages/computations/algorithms";
 import { Computations } from "./pages/computations/computations";
+import { TsGroups } from "./pages/computations/tsgroups";
 import { SitesPage } from "./pages/sites";
 import { LoadingAppsPage } from "./pages/loading-apps";
 import { EquipmentPage } from "./pages/equipment";
 import OidcCallback from "./pages/auth/login/OidcCallback";
 import UserProfilePage from "./pages/auth/user/UserProfilePage";
+import { ImportPage } from "./pages/administration/ImportPage";
 
 function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -53,8 +55,10 @@ function App() {
               <Route path="/sites" element={<SitesPage />} />
               <Route path="/computations" element={<Computations />} />
               <Route path="/algorithms" element={<Algorithms />} />
+              <Route path="/tsgroups" element={<TsGroups />} />
               <Route path="/loading-apps" element={<LoadingAppsPage />} />
               <Route path="/equipment" element={<EquipmentPage />} />
+              <Route path="/administration/import" element={<ImportPage />} />
               <Route path="/user/profile" element={<UserProfilePage />} />
             </Route>
           </Route>

@@ -43,6 +43,7 @@ export const SitesTable: React.FC<SiteTableProperties> = ({
       {
         data: null,
         header: t("sites:site_name"),
+        defaultSort: "asc",
         render: (_data, _type, row) =>
           row.sitenames
             ? Object.entries(row.sitenames)
@@ -69,6 +70,7 @@ export const SitesTable: React.FC<SiteTableProperties> = ({
         key: "delete",
         icon: "bi-trash",
         variant: "danger",
+        confirm: true,
         show: (row) => (row.siteId ?? 0) > 0,
         aria: (row) => t("sites:delete_for", { id: row.siteId }),
         onClick: ({ row }) => {

@@ -1,16 +1,16 @@
 /*
 * Where Applicable, Copyright 2026 OpenDCS Consortium and/or its contributors
-* 
+*
 * Licensed under the Apache License, Version 2.0 (the "License"); you may not
 * use this file except in compliance with the License. You may obtain a copy
 * of the License at
-* 
+*
 *   http://www.apache.org/licenses/LICENSE-2.0
-* 
-* Unless required by applicable law or agreed to in writing, software 
+*
+* Unless required by applicable law or agreed to in writing, software
 * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
 * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
-* License for the specific language governing permissions and limitations 
+* License for the specific language governing permissions and limitations
 * under the License.
 */
 package org.opendcs.database.impl.opendcs.dao;
@@ -20,6 +20,7 @@ import static org.opendcs.utils.sql.SqlQueries.LEFT_OUTER;
 import static org.opendcs.utils.sql.SqlQueries.WHERE_CLAUSE;
 import static org.opendcs.utils.sql.SqlQueries.addLimitOffset;
 import static org.opendcs.utils.sql.SqlQueries.collateClauseFor;
+import static org.opendcs.utils.sql.SqlQueries.fromDual;
 
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -34,11 +35,12 @@ import org.jdbi.v3.stringtemplate4.StringTemplateSqlLocator;
 import org.opendcs.database.api.DataTransaction;
 import org.opendcs.database.api.DatabaseEngine;
 import org.opendcs.database.api.OpenDcsDataException;
+import org.opendcs.database.api.exceptions.data.RelatedDataConstraintException;
 import org.opendcs.database.dai.NetworkListDao;
 import org.opendcs.database.impl.opendcs.jdbi.mapper.decodes.networklist.NetworkListEntryMapper;
 import org.opendcs.database.impl.opendcs.jdbi.mapper.decodes.networklist.NetworkListMapper;
 import org.opendcs.database.impl.opendcs.jdbi.mapper.decodes.networklist.NetworkListReducer;
-import org.opendcs.database.model.mappers.PrefixRowMapper;
+import org.opendcs.database.model.mappers.OpenDcsTableMapper;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.opendcs.utils.sql.GenericColumns;
 import org.opendcs.utils.sql.SqlErrorMessages;
@@ -70,6 +72,7 @@ public class NetworkListDaoImpl implements NetworkListDao
     private static final String DELETE_NETWORKLIST = "deleteNetworkList";
     private static final String DELETE_NETWORKLIST_ENTRY = "deleteNetworkListEntry";
     private static final String INSERT_NETWORKLIST_ENTRY = "insertNetworkListEntry";
+    private static final String ROUTING_SPECS_USING = "routingSpecsUsingNetworkList";
 
     private final STGroup queries;
 
@@ -135,7 +138,7 @@ public class NetworkListDaoImpl implements NetworkListDao
         var keyGen = ctx.getGenerator(KeyGenerator.class)
                 .orElseThrow(() -> new OpenDcsDataException("No key generator configured."));
         var mergeTemplate = queries.getInstanceOf(MERGE)
-                                   .add("dual", dbEngine == DatabaseEngine.ORACLE ? "from dual" : "");
+                                   .add("dual", fromDual(dbEngine));
         var insertNetworkListEntry = queries.getInstanceOf(INSERT_NETWORKLIST_ENTRY).render();
         try (var merge = handle.createUpdate(mergeTemplate.render());
              var insertListEntry = handle.prepareBatch(insertNetworkListEntry))
@@ -197,10 +200,32 @@ public class NetworkListDaoImpl implements NetworkListDao
         {
             throw new OpenDcsDataException("Could not find template");
         }
+        // Routing specs reference network lists by name, so no foreign key stops this delete.
+        var usedBy = routingSpecsUsing(handle, id);
+        if (!usedBy.isEmpty())
+        {
+            throw new RelatedDataConstraintException("Cannot delete network list with ID " + id
+                + " because it is used by the following routing specs: " + String.join(", ", usedBy));
+        }
         deleteEntries(handle, id);
         try (var deleteList = handle.createUpdate(deleteTemplate.render()))
         {
             deleteList.bind(NetworkListMapper.Columns.ID.column(), id).execute();
+        }
+    }
+
+    private List<String> routingSpecsUsing(Handle handle, DbKey id) throws OpenDcsDataException
+    {
+        var usingTemplate = queries.getInstanceOf(ROUTING_SPECS_USING);
+        if (usingTemplate == null)
+        {
+            throw new OpenDcsDataException("Could not find template");
+        }
+        try (var query = handle.createQuery(usingTemplate.render()))
+        {
+            return query.bind(GenericColumns.ID.column(), id)
+                        .mapTo(String.class)
+                        .list();
         }
     }
 
@@ -241,7 +266,7 @@ public class NetworkListDaoImpl implements NetworkListDao
         {
             mediumSearch = " upper(transportmediumtype) = upper(:mediumType)";
         }
-        
+
         if (mediumSearch != null)
         {
             selectTemplate.add("medium_filter", mediumSearch);
@@ -285,7 +310,7 @@ public class NetworkListDaoImpl implements NetworkListDao
         }
     }
 
-    private static Query registerMappers(Query query, PrefixRowMapper<?,?>... mappers)
+    private static Query registerMappers(Query query, OpenDcsTableMapper<?,?>... mappers)
     {
         for (var mapper: mappers)
         {
@@ -300,7 +325,7 @@ public class NetworkListDaoImpl implements NetworkListDao
         if (listEntryMapper != null)
         {
             select.add("entry_columns", listEntryMapper.columnsForSelect());
-            select.add("entry_join", listEntryMapper.joinStatement(LEFT_OUTER, 
+            select.add("entry_join", listEntryMapper.joinStatement(LEFT_OUTER,
                                                                          NetworkListEntryMapper.Columns.NETWORKLIST_ID,
                                                                          "nl",
                                                                          NetworkListMapper.Columns.ID.column()));

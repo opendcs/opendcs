@@ -15,9 +15,13 @@ import Platform, {
 import type { RemoveAction, SaveAction } from "../../util/Actions";
 import {
   AppDataTable,
+  idColumn,
+  textColumn,
   type ColumnDef,
   type RowAction,
 } from "../../components/data-table";
+import { useSiteNameType } from "../../contexts/app/SiteNameTypeContext";
+import { preferredPlatformName } from "./preferredPlatformName";
 
 export type TablePlatformRef = Partial<ApiPlatformRef>;
 
@@ -40,6 +44,7 @@ export const PlatformsTable: React.FC<PlatformsTableProperties> = ({
 }) => {
   const [t] = useTranslation(["platforms", "translation"]);
   const navigate = useNavigate();
+  const { siteNameType } = useSiteNameType();
   const onEditSite = useCallback(
     (siteId: number) => navigate(`/sites?siteId=${siteId}`),
     [navigate],
@@ -47,20 +52,21 @@ export const PlatformsTable: React.FC<PlatformsTableProperties> = ({
 
   const columns = useMemo<ColumnDef<TablePlatformRef>[]>(
     () => [
+      idColumn("platformId", t("platforms:header.Id")),
       {
-        data: "platformId",
-        header: t("platforms:header.Id"),
-        defaultContent: "new",
-        className: "dt-left",
-        type: "num",
-      },
-      { data: "name", header: t("platforms:header.Site"), type: "string" },
-      {
-        data: "agency",
-        header: t("platforms:header.Agency"),
-        defaultContent: "",
+        data: "name",
+        header: t("platforms:header.Site"),
         type: "string",
+        defaultSort: "asc",
+        render: (_data, _type, row) =>
+          preferredPlatformName(
+            row.sitenames,
+            row.designator,
+            siteNameType.preferredType,
+            row.name,
+          ),
       },
+      textColumn("agency", t("platforms:header.Agency")),
       {
         data: null,
         header: t("platforms:header.TransportId"),
@@ -68,20 +74,10 @@ export const PlatformsTable: React.FC<PlatformsTableProperties> = ({
         render: (_data, _type, row) =>
           row.transportMedia ? Object.values(row.transportMedia).join(", ") : "",
       },
-      {
-        data: "config",
-        header: t("platforms:header.Config"),
-        defaultContent: "",
-        type: "string",
-      },
-      {
-        data: "description",
-        header: t("platforms:header.Description"),
-        defaultContent: "",
-        type: "string",
-      },
+      textColumn("config", t("platforms:header.Config")),
+      textColumn("description", t("platforms:header.Description")),
     ],
-    [t],
+    [t, siteNameType.preferredType],
   );
 
   const rowActions = useMemo<RowAction<TablePlatformRef>[]>(
@@ -97,6 +93,7 @@ export const PlatformsTable: React.FC<PlatformsTableProperties> = ({
         key: "delete",
         icon: "bi-trash",
         variant: "danger",
+        confirm: true,
         show: (row) => (row.platformId ?? 0) > 0,
         aria: (row) => t("platforms:delete_for", { id: row.platformId }),
         onClick: ({ row }) => {
@@ -109,6 +106,7 @@ export const PlatformsTable: React.FC<PlatformsTableProperties> = ({
 
   return (
     <AppDataTable<TablePlatformRef, number, ApiPlatform>
+      key={siteNameType.preferredType}
       data={platforms}
       loading={loading}
       getId={(p) => p.platformId!}

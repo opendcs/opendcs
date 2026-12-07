@@ -1,58 +1,52 @@
 package org.opendcs.database.model.mappers.datasource;
 
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Map;
-
-import org.jdbi.v3.core.mapper.ColumnMapper;
-import org.jdbi.v3.core.result.ResultSetAccumulator;
-import org.jdbi.v3.core.statement.StatementContext;
-import org.opendcs.utils.sql.GenericColumns;
+import org.jdbi.v3.core.result.LinkedHashMapRowReducer;
+import org.jdbi.v3.core.result.RowView;
+import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
 
 import decodes.db.DataSource;
 import decodes.sql.DbKey;
 
-import static org.opendcs.database.model.mappers.PrefixRowMapper.addUnderscoreIfMissing;
-import static org.opendcs.utils.ExceptionUtil.wrappedComputeIfAbsent;
-
-public final class DataSourceAccumulator implements ResultSetAccumulator<Map<DbKey,DataSource>>
+public final class DataSourceAccumulator implements LinkedHashMapRowReducer<DbKey,DataSource>
 {
-    public static final DataSourceAccumulator DATA_SOURCE_ACCUMULATOR = new DataSourceAccumulator("ds", "dsm");
+    public final DataSourceMapper primaryMapper;
+    public final DataSourceMapper memberMapper;
 
-    private final String primaryPrefix;
-    private final String memberPrefix;
-
-    private final DataSourceMapper primaryMapper;
-    private final DataSourceMapper memberMapper;
-
-    private DataSourceAccumulator(String primaryPrefix, String memberPrefix)
+    public DataSourceAccumulator(DataSourceMapper primaryMapper, DataSourceMapper memberMapper)
     {
-        this.primaryPrefix = primaryPrefix == null ? "" : addUnderscoreIfMissing(primaryPrefix);
-        this.memberPrefix = memberPrefix == null ? "" : addUnderscoreIfMissing(memberPrefix);
-        primaryMapper = DataSourceMapper.withPrefix(primaryPrefix);
-        memberMapper = DataSourceMapper.withPrefix(memberPrefix);
+        this.primaryMapper = primaryMapper;
+        this.memberMapper = memberMapper;
 
     }
 
     @Override
-    public Map<DbKey,DataSource> apply(Map<DbKey,DataSource> previous, ResultSet rs, StatementContext ctx) throws SQLException
+    public void accumulate(Map<DbKey,DataSource> previous, RowView rowView)
     {
-        ColumnMapper<DbKey> dbKeyMapper = ctx.findColumnMapperFor(DbKey.class)
-                                             .orElseThrow(() -> new SQLException("No mapper registered for DbKey class."));
-
-        final var primaryDs = wrappedComputeIfAbsent(
-                    previous,
-                    dbKeyMapper.map(rs, primaryMapper.column(DataSourceMapper.Columns.ID), ctx),
-                    newKey -> primaryMapper.map(rs, ctx),
-                    SQLException.class
-        );
-
-        int sequence = rs.getInt(memberMapper.column(DataSourceMapper.Columns.SEQUENCE_NUMBER));
-        if (!rs.wasNull())
+        try
         {
-            primaryDs.addGroupMember(sequence, memberMapper.map(rs, ctx));
-        }
+            final var primaryDs = previous.computeIfAbsent(
+                rowView.getColumn(primaryMapper.column(DataSourceMapper.Columns.ID), DbKey.class),
+                newKey -> rowView.getRow(DataSource.class, primaryMapper.getPrefix())
+            );
 
-        return previous;
+            if (memberMapper != null)
+            {
+                @SuppressWarnings("null") // we immediately check for null
+                var sequence = rowView.getColumn(memberMapper.column(DataSourceMapper.Columns.SEQUENCE_NUMBER),
+                                                Integer.class);
+                if (sequence != null)
+                {
+                    @SuppressWarnings("null")
+                    var member = rowView.getRow(DataSource.class, memberMapper.getPrefix());
+                    primaryDs.addGroupMember(sequence, member);
+                }
+            }
+        }
+        catch (SQLException ex)
+        {
+            throw new UnableToExecuteStatementException("Unable to map ID column to prefix", ex, null);
+        }
     }
 }

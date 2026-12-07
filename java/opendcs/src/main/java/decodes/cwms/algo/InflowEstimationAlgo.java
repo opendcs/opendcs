@@ -39,8 +39,9 @@ import hec.data.cwmsRating.RatingSet;
 
 
 @Algorithm(
-		description = "Estimates reservoir inflow over the output duration from storage change, " +
-				"release, and additional outflows. Based on an algorithm developed by NWP.")
+        description = "Reservoir Inflow calculation based on an algorithm developed by NWP," +
+                " Which utilizes storage change, releases, and additional outflows to calculate release " +
+                " based on the output time series duration.")
 
 public final class InflowEstimationAlgo extends AW_AlgorithmBase
 {
@@ -50,10 +51,19 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	private Connection conn;
 	private TimeSeriesDAI timeSeriesDAO;
 
+	/**
+	 * This is the calculated result. Keep its name matched to the "inflow"
+	 * output role in Comp.xml so OpenDCS knows where to save it.
+	 */
 	@Output(description = "Calculated inflow rate")
 	public NamedVariable inflow = new NamedVariable("inflow", "");
 
-	// The computation maps these roles to time series used for each output window.
+	/**
+	 * These are input roles, not TSID strings. The matching role in Comp.xml
+	 * selects the actual time series. The doubles hold the current value supplied
+	 * by OpenDCS; this algorithm uses the configured series when it needs a full
+	 * time window.
+	 */
 	@Input(description = "Tailwater-stage input series (for example, <LOC>.Elev-Tailwater.Inst.0.0.<SOURCE>). "
 			+ "Requires tailwaterToReleaseRating.")
 	public double tailwaterStage;
@@ -85,6 +95,10 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 			+ "<LOC>.Flow-<PURPOSE>.Inst.0.0.<SOURCE>).")
 	public double additionalOutflow6;
 
+	/**
+	 * These are setup values from Comp.xml, such as rating IDs. They are not
+	 * time-series inputs. Keep each property name matched to Comp.xml.
+	 */
 	@org.opendcs.annotations.PropertySpec(name = "stagePoolStorageRating", propertySpecType = PropertySpec.STRING,
 			description = "Rating curve specification for the pool-stage to storage conversion, " +
 					"Example: BLU.Elev-Forebay;Stor.Standard.CENWP")
@@ -111,7 +125,9 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	private String durationPeriod;
 	// Required for new CWMS output series, whose persisted UTC offset is initially undefined.
 	private Integer effectiveOutputOffsetSeconds;
-
+    /**
+     * Algorithm-specific initialization provided by the subclass.
+     */
 	@Override
 	protected void initAWAlgorithm() throws DbCompException
 	{
@@ -324,6 +340,8 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		{
 			try
 			{
+				// connection object returned by getConnection will be a WrappedConnection that correctly
+				// handles if the instance needs to be closed or not
 				conn.close();
 			}
 			catch(SQLException ex)
@@ -460,6 +478,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 			storageRaw = getValues(storageTs);
 			log.atDebug().log(_aggregatePeriodEnd + ": storage ts: " + storageRaw);
 		}
+		// Units are in m3 - calculated to cms.  Convert storage change to flow rate.
 		double holdout = calculateHoldout(storageRaw);
 		log.atDebug().log(_aggregatePeriodEnd + ": averaged holdout: " + holdout);
 		return holdout;
@@ -587,6 +606,8 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 				times[i] = timedVariable.getTime().getTime();
 				values[i] = timedVariable.getDoubleValue();
 			}
+			//Should be faster to iterate twice over the data set and rate the whole block
+			//rather than rating each value at a time
 			double[] rate = ratingSet.rate(conn, times, values);
 			for(int i = 0; i < times.length; i++)
 			{

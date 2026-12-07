@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Form } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 import type { ApiDataSourceRef } from "opendcs-api";
+import { RefListPlaceholderSelect } from "../../../components/controls/RefListPlaceholderSelect";
 import { useRefList } from "../../../contexts/data/RefListContext";
 import { useDataSourceRefsQuery } from "../../../queries/dataSources";
 import { usePresentationRefsQuery } from "../../../queries/presentations";
@@ -30,7 +31,7 @@ export const RefListSelect: React.FC<RefListSelectProps> = ({
   onChange,
   ariaLabel,
 }) => {
-  const { refList, ready } = useRefList();
+  const { refList, ready, failed } = useRefList();
   const options = useMemo(() => {
     if (!ready) return [];
     const items = refList(refListName).items ?? {};
@@ -41,6 +42,18 @@ export const RefListSelect: React.FC<RefListSelectProps> = ({
   }, [refList, refListName, ready]);
   // Keep the current value selectable even if it isn't in the list.
   const allOptions = value && !options.includes(value) ? [value, ...options] : options;
+
+  // No list yet: say so rather than offering a dropdown with nothing in it.
+  if (!ready) {
+    return (
+      <RefListPlaceholderSelect
+        id={id}
+        ariaLabel={ariaLabel}
+        value={value}
+        failed={failed}
+      />
+    );
+  }
 
   return (
     <Form.Select
@@ -136,58 +149,6 @@ export const PresentationGroupSelect: React.FC<BaseSelectProps> = ({
       {allNames.map((n) => (
         <option key={n} value={n}>
           {n}
-        </option>
-      ))}
-    </Form.Select>
-  );
-};
-
-// --- Timezone select (IANA names from Intl, with the record's value injected) ---
-const FALLBACK_TZS = [
-  "UTC",
-  "GMT",
-  "America/New_York",
-  "America/Chicago",
-  "America/Denver",
-  "America/Los_Angeles",
-  "America/Anchorage",
-  "Pacific/Honolulu",
-];
-
-const getTimeZones = (): string[] => {
-  const intl = Intl as unknown as { supportedValuesOf?: (k: string) => string[] };
-  try {
-    if (typeof intl.supportedValuesOf === "function") {
-      return intl.supportedValuesOf("timeZone");
-    }
-  } catch {
-    // fall through to fallback list
-  }
-  return FALLBACK_TZS;
-};
-
-export const TimezoneSelect: React.FC<BaseSelectProps> = ({
-  id,
-  value,
-  edit = true,
-  onChange,
-  ariaLabel,
-}) => {
-  const zones = useMemo(() => getTimeZones(), []);
-  const allZones = value && !zones.includes(value) ? [value, ...zones] : zones;
-
-  return (
-    <Form.Select
-      id={id}
-      aria-label={ariaLabel}
-      value={value ?? ""}
-      disabled={!edit}
-      onChange={(e) => onChange(e.currentTarget.value)}
-    >
-      <option value="" />
-      {allZones.map((z) => (
-        <option key={z} value={z}>
-          {z}
         </option>
       ))}
     </Form.Select>

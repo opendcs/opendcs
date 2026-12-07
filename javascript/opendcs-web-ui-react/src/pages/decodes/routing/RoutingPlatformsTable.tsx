@@ -137,6 +137,7 @@ export const RoutingPlatformsTable: React.FC<RoutingPlatformsTableProperties> = 
         key: "remove",
         icon: "bi-trash",
         variant: "danger",
+        confirm: true,
         aria: (row) =>
           t("routing:remove_platform", { name: row.ref?.name ?? row.value }),
         onClick: ({ row }) => {
@@ -151,8 +152,9 @@ export const RoutingPlatformsTable: React.FC<RoutingPlatformsTableProperties> = 
     if (!edit) return [];
     return [
       {
-        text: "+",
+        text: t("routing:add_platforms"),
         ariaLabel: t("routing:add_platforms"),
+        icon: "bi-plus-lg",
         onClick: () => setShowAddModal(true),
       },
     ];

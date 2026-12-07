@@ -4,8 +4,8 @@ import static org.opendcs.utils.sql.SqlQueries.COLLATE_CLAUSE;
 import static org.opendcs.utils.sql.SqlQueries.LEFT_OUTER;
 import static org.opendcs.utils.sql.SqlQueries.WHERE_CLAUSE;
 import static org.opendcs.utils.sql.SqlQueries.collateClauseFor;
+import static org.opendcs.utils.sql.SqlQueries.fromDual;
 
-import java.sql.SQLException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Date;
@@ -22,6 +22,7 @@ import org.opendcs.database.api.DataTransaction;
 import org.opendcs.database.api.DatabaseEngine;
 import org.opendcs.database.api.OpenDcsDataException;
 import org.opendcs.database.api.OpenDcsDataRuntimeException;
+import org.opendcs.database.api.TransactionContext;
 import org.opendcs.database.dai.DecodesConfigDao;
 import org.opendcs.database.dai.EquipmentModelDao;
 import org.opendcs.database.dai.PlatformDao;
@@ -39,6 +40,7 @@ import org.opendcs.database.model.mappers.sites.OpenDcsSiteMapper;
 import org.opendcs.database.model.mappers.sites.OpenDcsSiteNameMapper;
 import org.opendcs.database.model.mappers.sites.OpenDcsSiteReducer;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
+import org.opendcs.utils.sql.PropertyBindings;
 import org.opendcs.utils.sql.SqlErrorMessages;
 import org.openide.util.lookup.ServiceProvider;
 import org.openide.util.lookup.ServiceProviders;
@@ -53,6 +55,7 @@ import decodes.db.Site;
 import decodes.db.TransportMedium;
 import decodes.sql.DbKey;
 import decodes.sql.KeyGenerator;
+import decodes.util.DecodesSettings;
 
 
 @ServiceProviders({
@@ -65,6 +68,8 @@ public class PlatformDaoImpl implements PlatformDao
     private static final Logger log = OpenDcsLoggerFactory.getLogger();
 
     private static final String SELECT = "select";
+    private static final String PREFERRED_TYPE = "preferredType";
+    private static final String DEFAULT_PREFERRED_TYPE = "CWMS";
     private static final String MERGE = "platformMerge";
     private static final String DELETE_PLATFORM = "deletePlatform";
     private static final String DELETE_PROPERTIES = "deleteProperties";
@@ -105,9 +110,9 @@ public class PlatformDaoImpl implements PlatformDao
                 TransportMediumMapper.withPrefix("tm"),
                 OpenDcsSiteMapper.withPrefix("s"),
                 OpenDcsSiteNameMapper.withPrefix("sn"),
-                PropertiesMapper.withPrefix("sp", true),
+                PropertiesMapper.withPrefix("sp"),
                 new OpenDcsSiteReducer("s"),
-                PropertiesMapper.withPrefix("pp", true),
+                PropertiesMapper.withPrefix("pp"),
                 PlatformSensorMapper.withPrefix("ps"),
                 PlatformSensorPropertyMapper.withPrefix("psp")
                 ),
@@ -115,10 +120,10 @@ public class PlatformDaoImpl implements PlatformDao
                 PlatformMapper.withPrefix("p"),
                 null,
                 TransportMediumMapper.withPrefix("tm"),
-                null,
-                null,
-                null,
-                null,
+                OpenDcsSiteMapper.withPrefix("s"),
+                OpenDcsSiteNameMapper.withPrefix("sn"),
+                PropertiesMapper.withPrefix("sp"),
+                new OpenDcsSiteReducer("s"),
                 null,
                 null,
                 null,
@@ -156,6 +161,7 @@ public class PlatformDaoImpl implements PlatformDao
         try (var select = handle.createQuery(setDefines(selectTemplate, dbEngine, allData)))
         {
             registerMappers(select, allData);
+            bindPreferredType(select, ctx, allData);
             return select.bind(PlatformMapper.Columns.ID.column(), id)
                          .reduceRows(new PlatformReducer(allData.platformMapper, allData.siteReducer(),
                                                          allData.platformSensorReducer()))
@@ -213,6 +219,7 @@ public class PlatformDaoImpl implements PlatformDao
         {
             registerMappers(select, allData);
 
+            bindPreferredType(select, ctx, allData);
             return select.bind("mediumtype", mediumType)
                          .bind("mediumid", mediumId)
                          .reduceRows(new PlatformReducer(allData.platformMapper, allData.siteReducer(),
@@ -257,6 +264,27 @@ public class PlatformDaoImpl implements PlatformDao
             ;
         }
         return select;
+    }
+
+    /**
+     * The site name rows joined onto each platform have no inherent order, so without an explicit
+     * sort the database is free to hand them back differently from one execution to the next. Both
+     * {@link decodes.db.Site#getPreferredName()} and the web UI fall back to the <em>first</em> name
+     * when the preferred type isn't defined for a site, so an unordered join makes the displayed
+     * platform name flip between name types. Mirrors {@code OpenDcsSiteDaoImpl}, which sorts the
+     * preferred type first and then by name type.
+     */
+    private static void bindPreferredType(Query select, TransactionContext ctx, Mappers mappers)
+    {
+        // Mirrors the <if(site_name_columns)> guard on the order-by clause in both this DAO's
+        // template and CwmsPlatformDaoImpl.sql.stg. JDBI rejects a binding the statement never
+        // references, so every select template used with this DAO must declare :preferredType.
+        if (mappers.siteMapper() != null)
+        {
+            select.bind(PREFERRED_TYPE, ctx.getSettings(DecodesSettings.class)
+                                           .map(ds -> ds.siteNameTypePreference)
+                                           .orElse(DEFAULT_PREFERRED_TYPE));
+        }
     }
 
     private static String setDefines(ST select, DatabaseEngine dbEngine, Mappers mappers)
@@ -317,7 +345,7 @@ public class PlatformDaoImpl implements PlatformDao
         var keyGen = ctx.getGenerator(KeyGenerator.class)
                 .orElseThrow(() -> new OpenDcsDataException("No key generator configured."));
         var mergeTemplate = queries.getInstanceOf(MERGE)
-                                   .add("dual", dbEngine == DatabaseEngine.ORACLE ? "from dual" : "");
+                                   .add("dual", fromDual(dbEngine));
         var insertPlatformProperties = queries.getInstanceOf(INSERT_PLATFORM_PROPERTY).render();
         try (var merge = handle.createUpdate(mergeTemplate.render());
              var insertProperties = handle.prepareBatch(insertPlatformProperties))
@@ -354,23 +382,11 @@ public class PlatformDaoImpl implements PlatformDao
 
             insertTransportMediums(handle, bindKey, platform.transportMedia);
             insertPlatformSensors(handle, bindKey, platform.platformSensors);
-            final var propMapper = allData.platformPropsMapper;
-            final var propName = propMapper.column(PropertiesMapper.Columns.NAME);
-            final var propValue = propMapper.column(PropertiesMapper.Columns.VALUE);
-            platform.getProperties()
-                    .forEach((k,v) ->
-                        insertProperties.bind(PlatformMapper.Columns.ID.column(), bindKey)
-                                        .bind(propName, (String)k)
-                                        .bind(propValue, (String)v)
-                                        .add()
-                    );
+            PropertyBindings.addProperties(insertProperties, PlatformMapper.Columns.ID.column(), bindKey,
+                                           platform.getProperties());
 
             insertProperties.execute();
             return getById(tx, bindKey).orElseThrow(() -> new OpenDcsDataException("Unable to retrieve Platform we just saved."));
-        }
-        catch (SQLException ex)
-        {
-            throw new OpenDcsDataException("Unable to retrieve proper column name", ex);
         }
         catch (DatabaseException ex)
         {
@@ -394,14 +410,10 @@ public class PlatformDaoImpl implements PlatformDao
                        .bind(PlatformSensorMapper.Columns.DD_NU.column(), ps.getUsgsDdno())
                        .add();
 
-                ps.getProperties()
-                  .forEach((k,v) ->
-                      pspBatch.bind(PlatformSensorPropertyMapper.Columns.PLATFORM_ID.column(), bindKey)
-                              .bind(PlatformSensorPropertyMapper.Columns.SENSOR_NUMBER.column(), ps.sensorNumber)
-                              .bind(PlatformSensorPropertyMapper.Columns.PROP_NAME.column(), (String)k)
-                              .bind(PlatformSensorPropertyMapper.Columns.PROP_VALUE.column(), (String)v)
-                              .add()
-                  );
+                PropertyBindings.addProperties(pspBatch,
+                                               PlatformSensorPropertyMapper.Columns.PLATFORM_ID.column(), bindKey,
+                                               PlatformSensorPropertyMapper.Columns.SENSOR_NUMBER.column(), ps.sensorNumber,
+                                               ps.getProperties());
             }
             psBatch.execute();
             pspBatch.execute();
@@ -490,6 +502,7 @@ public class PlatformDaoImpl implements PlatformDao
         try (var select = handle.createQuery(setDefines(selectTemplate, dbEngine, mappers)))
         {
             registerMappers(select, mappers);
+            bindPreferredType(select, ctx, mappers);
             if (mediumType != null && !mediumType.isBlank())
             {
                 select.bind("mediumtype", mediumType);

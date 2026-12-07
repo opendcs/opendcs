@@ -15,9 +15,11 @@
 
 package org.opendcs.odcsapi.sec;
 
-import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 
+import org.opendcs.data.Organization;
 import org.opendcs.database.model.User;
 import org.opendcs.odcsapi.util.ApiConstants;
 
@@ -55,7 +57,7 @@ public final class SessionResource
 					@ApiResponse(responseCode = "200", description = "If the session is valid," +
 							" a successful response will be returned.",
 						content = @Content(mediaType = MediaType.APPLICATION_JSON,
-								schema = @Schema(implementation = User.class)
+								schema = @Schema(implementation = OpenDcsPrincipal.class)
 							) ),
 					@ApiResponse(
 							responseCode = "401",
@@ -78,7 +80,7 @@ public final class SessionResource
 		Object sessionPrincipal = session.getAttribute(OpenDcsPrincipal.USER_PRINCIPAL_SESSION_ATTRIBUTE);
 		
 		OpenDcsPrincipal principal = (OpenDcsPrincipal) sessionPrincipal;
-		return Response.ok().entity(principal.getUser()).build();
+		return Response.ok().entity(principal).build();
 	}
 
 	@DELETE
@@ -106,13 +108,16 @@ public final class SessionResource
 
 	public static ResponseBuilder updateSessionWithUser(User user, HttpServletRequest httpRequest)
 	{
-		var roles = new HashSet<OpenDcsApiRoles>();
-		for (var role: user.roles)
-		{
-			roles.add(OpenDcsApiRoles.valueOf(role.name));
-		}
-		roles.add(OpenDcsApiRoles.ODCS_API_REGISTERED);
-		OpenDcsPrincipal principal = new OpenDcsPrincipal(user, roles);
+		var roleMap = new HashMap<String, ArrayList<OpenDcsApiRole>>();
+		user.roles.forEach((org, roles) ->
+			roleMap.put(org.getName(),
+						new ArrayList<OpenDcsApiRole>(roles.stream()
+															.map(OpenDcsApiRole::valueOf)
+															.toList()))
+		);
+		
+		roleMap.computeIfAbsent(Organization.NULL_ORG.getName(), org -> new ArrayList<>()).add(OpenDcsApiRole.ODCS_API_REGISTERED);
+		OpenDcsPrincipal principal = new OpenDcsPrincipal(user, roleMap);
 		HttpSession oldSession = httpRequest.getSession(false);
 		if(oldSession != null)
 		{
@@ -121,6 +126,6 @@ public final class SessionResource
 		HttpSession session = httpRequest.getSession(true);
 
 		session.setAttribute(OpenDcsPrincipal.USER_PRINCIPAL_SESSION_ATTRIBUTE, principal);
-		return Response.ok().entity(user);
+		return Response.ok().entity(principal);
 	}
 }

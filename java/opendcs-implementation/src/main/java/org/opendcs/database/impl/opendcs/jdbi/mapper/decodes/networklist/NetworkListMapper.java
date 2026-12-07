@@ -1,16 +1,16 @@
 /*
 * Where Applicable, Copyright 2026 OpenDCS Consortium and/or its contributors
-* 
+*
 * Licensed under the Apache License, Version 2.0 (the "License"); you may not
 * use this file except in compliance with the License. You may obtain a copy
 * of the License at
-* 
+*
 *   http://www.apache.org/licenses/LICENSE-2.0
-* 
-* Unless required by applicable law or agreed to in writing, software 
+*
+* Unless required by applicable law or agreed to in writing, software
 * distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
 * WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
-* License for the specific language governing permissions and limitations 
+* License for the specific language governing permissions and limitations
 * under the License.
 */
 package org.opendcs.database.impl.opendcs.jdbi.mapper.decodes.networklist;
@@ -21,7 +21,7 @@ import java.util.Date;
 
 import org.jdbi.v3.core.mapper.ColumnMapper;
 import org.jdbi.v3.core.statement.StatementContext;
-import org.opendcs.database.model.mappers.PrefixRowMapper;
+import org.opendcs.database.model.mappers.OpenDcsTableMapper;
 import org.opendcs.database.sql.TableColumnDefinition;
 import org.opendcs.utils.sql.GenericColumns;
 import org.opendcs.utils.sql.SqlErrorMessages;
@@ -30,13 +30,13 @@ import decodes.db.NetworkList;
 import decodes.sql.DbKey;
 
 @SuppressWarnings("java:S2143")
-public final class NetworkListMapper extends PrefixRowMapper<NetworkList, NetworkListMapper.Columns>
+public final class NetworkListMapper extends OpenDcsTableMapper<NetworkList, NetworkListMapper.Columns>
 {
     protected NetworkListMapper(String prefix)
     {
         super(prefix, "networklist", Columns.class);
     }
-    
+
     @Override
     public NetworkList map(ResultSet rs, StatementContext ctx) throws SQLException
     {
@@ -58,7 +58,7 @@ public final class NetworkListMapper extends PrefixRowMapper<NetworkList, Networ
     {
         return new NetworkListMapper(prefix);
     }
-    
+
     public enum Columns implements TableColumnDefinition
     {
         ID(GenericColumns.ID),

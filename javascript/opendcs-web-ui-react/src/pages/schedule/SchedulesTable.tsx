@@ -1,16 +1,14 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  ApiAppRef,
-  ApiRoutingRef,
-  ApiScheduleEntry,
-  ApiScheduleEntryRef,
-} from "opendcs-api";
+import type { ApiScheduleEntry, ApiScheduleEntryRef } from "opendcs-api";
 import Schedule, { ScheduleSkeleton, type ScheduleDetails } from "./Schedule";
 import type { UiSchedule } from "./ScheduleReducer";
 import type { RemoveAction, SaveAction } from "../../util/Actions";
 import {
   AppDataTable,
+  dateColumn,
+  idColumn,
+  textColumn,
   type ColumnDef,
   type RowAction,
 } from "../../components/data-table";
@@ -19,9 +17,6 @@ export type TableScheduleRef = Partial<ApiScheduleEntryRef>;
 
 export interface SchedulesTableProperties {
   schedules: TableScheduleRef[];
-  apps: ApiAppRef[];
-  routings: ApiRoutingRef[];
-  routingsLoading?: boolean;
   getSchedule?: (schedEntryId: number) => Promise<ApiScheduleEntry>;
   actions?: SaveAction<ApiScheduleEntry> & RemoveAction<number>;
   loading?: boolean;
@@ -29,9 +24,6 @@ export interface SchedulesTableProperties {
 
 export const SchedulesTable: React.FC<SchedulesTableProperties> = ({
   schedules,
-  apps,
-  routings,
-  routingsLoading = false,
   getSchedule,
   actions = {},
   loading = false,
@@ -40,26 +32,15 @@ export const SchedulesTable: React.FC<SchedulesTableProperties> = ({
 
   const columns = useMemo<ColumnDef<TableScheduleRef>[]>(
     () => [
+      idColumn("schedEntryId", t("schedule:header.Id")),
       {
-        data: "schedEntryId",
-        header: t("schedule:header.Id"),
-        defaultContent: "new",
-        className: "dt-left",
-        type: "num",
-      },
-      { data: "name", header: t("schedule:header.Name"), type: "string" },
-      {
-        data: "appName",
-        header: t("schedule:header.LoadingApp"),
-        defaultContent: "",
+        data: "name",
+        header: t("schedule:header.Name"),
         type: "string",
+        defaultSort: "asc",
       },
-      {
-        data: "routingSpecName",
-        header: t("schedule:header.RoutingSpec"),
-        defaultContent: "",
-        type: "string",
-      },
+      textColumn("appName", t("schedule:header.LoadingApp")),
+      textColumn("routingSpecName", t("schedule:header.RoutingSpec")),
       {
         data: "enabled",
         header: t("schedule:header.Enabled"),
@@ -72,18 +53,7 @@ export const SchedulesTable: React.FC<SchedulesTableProperties> = ({
           return enabled ? "✓" : "";
         },
       },
-      {
-        data: "lastModified",
-        header: t("schedule:header.LastModified"),
-        defaultContent: "",
-        type: "date",
-        render: (data: unknown, type: string) => {
-          if (type !== "display") return data;
-          if (!data) return "";
-          const d = data instanceof Date ? data : new Date(data as string);
-          return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
-        },
-      },
+      dateColumn("lastModified", t("schedule:header.LastModified")),
     ],
     [t],
   );
@@ -101,6 +71,7 @@ export const SchedulesTable: React.FC<SchedulesTableProperties> = ({
         key: "delete",
         icon: "bi-trash",
         variant: "danger",
+        confirm: true,
         show: (row) => (row.schedEntryId ?? 0) > 0,
         aria: (row) => t("schedule:delete_for", { id: row.schedEntryId }),
         onClick: ({ row }) => {
@@ -129,9 +100,6 @@ export const SchedulesTable: React.FC<SchedulesTableProperties> = ({
         return (
           <Schedule
             details={detailsPromise}
-            apps={apps}
-            routings={routings}
-            routingsLoading={routingsLoading}
             actions={{
               save: (s) => detailActions.save(s),
               cancel: () => detailActions.cancel(),

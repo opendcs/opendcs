@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Col, Form, FormGroup, InputGroup, Row } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
-import { TimezoneSelect } from "../decodes/routing/RoutingSelects";
+import { TimezoneSelect } from "../../components/controls/TimezoneSelect";
 import { formatRunInterval, parseRunInterval, type RunUnit } from "./runInterval";
 
 export type RunMode = "continuously" | "once" | "every";
@@ -170,6 +170,9 @@ export const ExecutionSchedule: React.FC<ExecutionScheduleProps> = ({
               min={0}
               aria-label={t("schedule:run_amount")}
               disabled={periodicDisabled}
+              // Outside "Run Every" there is no amount; preview the one that
+              // mode starts with rather than leaving the disabled box blank.
+              placeholder={String(count)}
               value={parsed ? String(parsed.count) : ""}
               onChange={setCount}
             />

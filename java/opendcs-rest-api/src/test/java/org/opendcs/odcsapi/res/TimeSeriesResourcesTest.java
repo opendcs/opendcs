@@ -15,6 +15,7 @@
 
 package org.opendcs.odcsapi.res;
 
+import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -26,11 +27,17 @@ import decodes.db.Site;
 import decodes.sql.DbKey;
 import decodes.tsdb.BadTimeSeriesException;
 import decodes.tsdb.CTimeSeries;
+import decodes.tsdb.DbCompParm;
+import decodes.tsdb.DbComputation;
 import decodes.tsdb.IntervalCodes;
+import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TimeSeriesIdentifier;
 import decodes.tsdb.TsGroup;
 import ilex.var.NoConversionException;
+import jakarta.ws.rs.core.Response;
 import ilex.var.TimedVariable;
+import opendcs.dai.ComputationDAI;
+import opendcs.dai.TimeSeriesDAI;
 import opendcs.opentsdb.Interval;
 import org.junit.jupiter.api.Test;
 import org.opendcs.odcsapi.beans.ApiInterval;
@@ -40,10 +47,18 @@ import org.opendcs.odcsapi.beans.ApiTimeSeriesSpec;
 import org.opendcs.odcsapi.beans.ApiTimeSeriesValue;
 import org.opendcs.odcsapi.beans.ApiTsGroup;
 import org.opendcs.odcsapi.beans.ApiTsGroupRef;
+import org.opendcs.odcsapi.errorhandling.WebAppException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 import static org.opendcs.odcsapi.res.TimeSeriesResources.idMap;
 import static org.opendcs.odcsapi.res.TimeSeriesResources.map;
 import static org.opendcs.odcsapi.res.TimeSeriesResources.mapRef;
@@ -316,6 +331,97 @@ final class TimeSeriesResourcesTest
 	}
 
 	@Test
+	void testTSGroupMapIncludesOtherMembersAsGroupAttrs()
+	{
+		TsGroup tsGroup = new TsGroup();
+		tsGroup.setGroupId(DbKey.createDbKey(1234L));
+		tsGroup.setGroupName("GateOpening");
+		tsGroup.setGroupType("basin");
+		tsGroup.addOtherMember("ParamType", "Inst");
+		tsGroup.addOtherMember("Interval", "1Hour");
+		tsGroup.addOtherMember("SubLocation", "Spillway*-Gate*");
+
+		ApiTsGroup apiTsGroup = map(tsGroup);
+
+		assertNotNull(apiTsGroup);
+		assertEquals(3, apiTsGroup.getGroupAttrs().size());
+		assertTrue(apiTsGroup.getGroupAttrs().contains("ParamType=Inst"));
+		assertTrue(apiTsGroup.getGroupAttrs().contains("Interval=1Hour"));
+		assertTrue(apiTsGroup.getGroupAttrs().contains("SubLocation=Spillway*-Gate*"));
+	}
+
+	@Test
+	void testApiTSGroupMapParsesGroupAttrs() throws Exception
+	{
+		ApiTsGroup apiTsGroup = new ApiTsGroup();
+		apiTsGroup.setGroupName("GateOpening");
+		apiTsGroup.setGroupType("basin");
+		apiTsGroup.getGroupAttrs().add("ParamType=Inst");
+		apiTsGroup.getGroupAttrs().add("BaseLocation=TESTSITE");
+
+		TsGroup tsGroup = map(apiTsGroup);
+
+		assertNotNull(tsGroup);
+		assertEquals(2, tsGroup.getOtherMembers().size());
+		assertEquals("Inst", tsGroup.getOtherMembers("ParamType").get(0));
+		assertEquals("TESTSITE", tsGroup.getOtherMembers("BaseLocation").get(0));
+	}
+
+	@Test
+	void testGroupAttrValueMayContainEqualsSign() throws Exception
+	{
+		ApiTsGroup apiTsGroup = new ApiTsGroup();
+		apiTsGroup.setGroupName("Odd");
+		apiTsGroup.setGroupType("basin");
+		// Only the first '=' separates name from value.
+		apiTsGroup.getGroupAttrs().add("Version=a=b");
+
+		TsGroup tsGroup = map(apiTsGroup);
+
+		assertEquals("a=b", tsGroup.getOtherMembers("Version").get(0));
+	}
+
+	@Test
+	void testGroupAttrsRoundTrip() throws Exception
+	{
+		ApiTsGroup original = new ApiTsGroup();
+		original.setGroupName("GateOpening");
+		original.setGroupType("basin");
+		original.getGroupAttrs().add("ParamType=Inst");
+		original.getGroupAttrs().add("Version=manual-raw");
+
+		ApiTsGroup roundTripped = map(map(original));
+
+		assertEquals(original.getGroupAttrs().size(), roundTripped.getGroupAttrs().size());
+		assertTrue(roundTripped.getGroupAttrs().containsAll(original.getGroupAttrs()));
+	}
+
+	@Test
+	void testMalformedGroupAttrIsRejected()
+	{
+		ApiTsGroup apiTsGroup = new ApiTsGroup();
+		apiTsGroup.setGroupName("Bad");
+		apiTsGroup.setGroupType("basin");
+		apiTsGroup.getGroupAttrs().add("NoSeparator");
+
+		WebAppException ex = assertThrows(WebAppException.class, () -> map(apiTsGroup));
+		assertEquals(Response.Status.BAD_REQUEST.getStatusCode(), ex.getStatus());
+	}
+
+	@Test
+	void testBlankGroupAttrIsIgnored() throws Exception
+	{
+		ApiTsGroup apiTsGroup = new ApiTsGroup();
+		apiTsGroup.setGroupName("Blank");
+		apiTsGroup.setGroupType("basin");
+		apiTsGroup.getGroupAttrs().add("   ");
+
+		TsGroup tsGroup = map(apiTsGroup);
+
+		assertTrue(tsGroup.getOtherMembers().isEmpty());
+	}
+
+	@Test
 	void testGroupRefListMap()
 	{
 		ArrayList<TsGroup> groups = new ArrayList<>();
@@ -432,5 +538,40 @@ final class TimeSeriesResourcesTest
 		calConst = "MONTH";
 		constant = str2const(calConst);
 		assertEquals(Calendar.MONTH, constant);
+	}
+
+	@Test
+	void testTransformByFirstInputSkipsMembersThatDontMatch() throws Exception
+	{
+		TimeSeriesResources resources = spy(new TimeSeriesResources());
+		TimeSeriesDb tsdb = mock(TimeSeriesDb.class);
+		doReturn(tsdb).when(resources).getLegacyTimeseriesDB();
+
+		ComputationDAI compDai = mock(ComputationDAI.class);
+		when(tsdb.makeComputationDAO()).thenReturn(compDai);
+
+		DbComputation comp = new DbComputation(DbKey.createDbKey(1L), "TestComp");
+		DbCompParm input = new DbCompParm("input", DbKey.createDbKey(2L), "hour", "", 0);
+		input.setAlgoParmType("i");
+		comp.addParm(input);
+		when(compDai.getComputationById(DbKey.createDbKey(1L))).thenReturn(comp);
+
+		TimeSeriesDAI tsDai = mock(TimeSeriesDAI.class);
+
+		TimeSeriesIdentifier tsid = new CwmsTsId();
+		tsid.setUniqueString("Site.Flow.Inst.1Hour.0.raw");
+		when(tsdb.transformTsidByCompParm(eq(tsDai), eq(tsid), eq(input), eq(false), eq(false), any()))
+				.thenThrow(new BadTimeSeriesException("Member doesn't match parm template"));
+
+		Method transformByFirstInput = TimeSeriesResources.class.getDeclaredMethod(
+				"transformByFirstInput", List.class, Long.class, TimeSeriesDAI.class);
+		transformByFirstInput.setAccessible(true);
+
+		@SuppressWarnings("unchecked")
+		List<TimeSeriesIdentifier> result = (List<TimeSeriesIdentifier>)
+				transformByFirstInput.invoke(resources, List.of(tsid), 1L, tsDai);
+
+		assertNotNull(result);
+		assertTrue(result.isEmpty());
 	}
 }

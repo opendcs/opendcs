@@ -15,6 +15,8 @@
 
 package org.opendcs.fixtures;
 
+import static org.opendcs.utils.sql.SqlQueries.fromDual;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -23,6 +25,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
@@ -36,6 +39,7 @@ import decodes.sql.DbKey;
 import decodes.tsdb.ImportComp;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.util.DecodesSettings;
+import org.opendcs.data.Organization;
 import org.opendcs.database.DatabaseService;
 import org.opendcs.spi.database.MigrationHelper;
 import org.apache.catalina.Host;
@@ -50,10 +54,10 @@ import org.jdbi.v3.core.Handle;
 import org.opendcs.authentication.OpenDcsAuthException;
 import org.opendcs.authentication.identityprovider.impl.builtin.BuiltInIdentityProvider;
 import org.opendcs.authentication.identityprovider.impl.builtin.BuiltInProviderCredentials;
-import org.opendcs.database.api.DatabaseEngine;
 import org.opendcs.database.api.OpenDcsDataException;
 import org.opendcs.database.api.OpenDcsDatabase;
 import org.opendcs.database.dai.IdentityProviderDao;
+import org.opendcs.database.dai.OrganizationDao;
 import org.opendcs.database.dai.UsersDao;
 import org.opendcs.database.model.IdentityProvider;
 import org.opendcs.database.model.IdentityProviderMapping;
@@ -127,7 +131,7 @@ public final class TomcatServer implements AutoCloseable
 	public void start() throws LifecycleException
 	{
 		tomcatInstance.start();
-		log.info("Tomcat listening at http://localhost:{}", tomcatInstance.getConnector().getLocalPort());
+		log.info("Tomcat listening at http://localhost:{}", getPort());
 	}
 
 	public int getPort()
@@ -278,7 +282,7 @@ public final class TomcatServer implements AutoCloseable
 				when not matched then
 				  insert (prop_name, prop_value)
 				  values(input.prop_name, input.prop_value)
-				""").define("dual", tx.getContext().getDatabaseEngine() == DatabaseEngine.ORACLE ? "from dual" : ""))
+				""").define("dual", fromDual(tx.getContext().getDatabaseEngine())))
 			{
 				DecodesSettings settings = config.getOpenDcsDatabase()
 												.getSettings(DecodesSettings.class)
@@ -305,7 +309,7 @@ public final class TomcatServer implements AutoCloseable
 
 		try
 		{
-			setupTestUser(config.getOpenDcsDatabase());
+			setupTestUser(config.getOpenDcsDatabase(), config);
 		}
 		catch (Throwable ex)
 		{
@@ -377,8 +381,8 @@ public final class TomcatServer implements AutoCloseable
 		try
 		{
 			Profile srcProfile = Profile.getProfile(config.getPropertiesFile());
-			File tmp = Files.createTempFile("dcsseed", ".profile").toFile();
-			tmp.deleteOnExit();
+			File tmp = Files.createTempFile("dcsseed", ".profile").toFile(); // NOSONAR - we change tmpdir to the build directory
+			tmp.deleteOnExit(); // NOSONAR
 			Profile tmpProfile = Profile.getProfile(tmp);
 			DecodesSettings settings = DecodesSettings.fromProfile(srcProfile);
 			settings.DbAuthFile = "java-auth-source:password=DCS_PASS,username=DCS_USER";
@@ -412,7 +416,7 @@ public final class TomcatServer implements AutoCloseable
 		}
 	}
 
-	public static void setupTestUser(OpenDcsDatabase db) throws OpenDcsDataException
+	public static void setupTestUser(OpenDcsDatabase db, Configuration config) throws OpenDcsDataException
 	{
 
 		var idpDao = db.getDao(IdentityProviderDao.class)
@@ -437,8 +441,12 @@ public final class TomcatServer implements AutoCloseable
 			}
 			final var ub = new UserBuilder();
 			String[] roles = new String[] {"ODCS_API_USER", "ODCS_API_ADMIN"};
-			for (var role: roles) {
-				ub.withRole(new Role(DbKey.NullKey, role, null, null));
+
+			for (var org: getRoleOrganizations(db, config))
+			{
+				for (var role: roles) {
+					ub.withRole(org, new Role(DbKey.NullKey, role, null, null));
+				}
 			}
 			final String userName = "test_user";
 			ub.withEmail(userName);
@@ -451,6 +459,51 @@ public final class TomcatServer implements AutoCloseable
 		catch (OpenDcsAuthException ex)
 		{
 			throw new OpenDcsDataException("Unable to set initial user credentials.", ex);
+		}
+	}
+
+	/**
+	 * Organizations the test user gets roles in. Defaults to the config's default
+	 * organization; override with -Popendcs.runApi.userOffices=SPD,SWO to exercise
+	 * the UI org switcher. No-op unless the db has an {@link OrganizationDao}.
+	 */
+	private static List<Organization> getRoleOrganizations(OpenDcsDatabase db, Configuration config)
+	{
+		String officeList = System.getProperty("opendcs.runApi.userOffices");
+		if (officeList == null || officeList.trim().isEmpty())
+		{
+			return List.of(config.getDefaultOrganization());
+		}
+		var orgDaoOpt = db.getDao(OrganizationDao.class);
+		if (orgDaoOpt.isEmpty())
+		{
+			log.warn("opendcs.runApi.userOffices='{}' ignored; this database has no OrganizationDao.", officeList);
+			return List.of(config.getDefaultOrganization());
+		}
+		try (var tx = db.newTransaction())
+		{
+			var found = orgDaoOpt.get().getAll(tx, -1, -1);
+			var selected = Arrays.stream(officeList.split(","))
+							 .map(String::trim)
+							 .filter(name -> !name.isEmpty())
+							 .flatMap(name -> found.stream()
+								 .filter(org -> name.equalsIgnoreCase(org.getName()))
+								 .limit(1))
+							 .toList();
+			if (selected.isEmpty())
+			{
+				log.warn("opendcs.runApi.userOffices='{}' matched no offices in the database; falling back to the default organization.",
+						officeList);
+				return List.of(config.getDefaultOrganization());
+			}
+			log.info("Granting API roles to the test user in organizations: {}",
+					selected.stream().map(Organization::getName).toList());
+			return selected;
+		}
+		catch (OpenDcsDataException ex)
+		{
+			log.atWarn().setCause(ex).log("Error looking up offices for the test user; using the default organization.");
+			return List.of(config.getDefaultOrganization());
 		}
 	}
 

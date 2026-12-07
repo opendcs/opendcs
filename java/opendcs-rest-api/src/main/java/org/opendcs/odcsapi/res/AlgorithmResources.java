@@ -55,11 +55,18 @@ import org.opendcs.odcsapi.beans.ApiAlgorithm;
 import org.opendcs.odcsapi.beans.ApiAlgorithmRef;
 import org.opendcs.odcsapi.beans.ApiAlgorithmScript;
 import org.opendcs.odcsapi.beans.ApiAvailableAlgorithm;
+import org.opendcs.odcsapi.beans.Status;
 import org.opendcs.odcsapi.errorhandling.DatabaseItemNotFoundException;
 import org.opendcs.odcsapi.errorhandling.MissingParameterException;
 import org.opendcs.odcsapi.errorhandling.WebAppException;
 import org.opendcs.odcsapi.util.ApiConstants;
 import org.opendcs.utils.AlgorithmCatalogScanner;
+import org.opendcs.algorithms.update.AlgorithmSpec;
+import org.opendcs.algorithms.update.AlgorithmUpdater;
+import org.opendcs.database.api.OpenDcsDataException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.opendcs.odcsapi.dao.DbException;
 
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toList;
@@ -67,7 +74,63 @@ import static java.util.stream.Collectors.toList;
 @Path("/")
 public final class AlgorithmResources extends OpenDcsResource
 {
+	private static final Logger log = LoggerFactory.getLogger(AlgorithmResources.class);
+	@POST
+	@Path("algorithmupdate")
+	@Consumes(MediaType.APPLICATION_JSON)
+	@Produces(MediaType.APPLICATION_JSON)
+	@RolesAllowed(ApiConstants.ODCS_API_ADMIN)
+	@Operation(summary = "Synchronize selected installed Java algorithms and their computations",
+			tags = {"REST - Algorithm Methods"})
+	public Response updateAlgorithms(List<Long> algorithmIds) throws DbException
+	{
+		try (var tx = createDb().newTransaction())
+		{
+			var summaries = tx.wrapErrors(() -> AlgorithmUpdater.synchronize(tx, false,
+					algorithmIds == null ? Set.of() : new HashSet<>(algorithmIds)));
+			return Response.ok(summaries).build();
+		}
+		catch (OpenDcsDataException ex)
+		{
+			throw new DbException("Unable to synchronize installed algorithms", ex);
+		}
+	}
+	@GET
+	@Path("algorithmupdatespec")
+	@Produces(MediaType.APPLICATION_JSON)
+	@RolesAllowed({ApiConstants.ODCS_API_USER, ApiConstants.ODCS_API_ADMIN})
+	@Operation(summary = "Get current annotated roles and former names from the installed algorithm class",
+			tags = {"REST - Algorithm Methods"})
+	public Response getAlgorithmUpdateSpec(@QueryParam("algorithmid") Long algorithmId)
+			throws DbIoException, WebAppException
+	{
+		if (algorithmId == null)
+			throw new MissingParameterException("Missing required algorithmid parameter.");
+		try (AlgorithmDAI dai = getLegacyTimeseriesDB().makeAlgorithmDAO())
+		{
+			DbCompAlgorithm algorithm = dai.getAlgorithmById(DbKey.createDbKey(algorithmId));
+			return installedAlgorithmSpec(algorithm);
+		}
+		catch (NoSuchObjectException ex)
+		{
+			throw new DatabaseItemNotFoundException("No algorithm with id: " + algorithmId, ex);
+		}
+	}
 
+	private Response installedAlgorithmSpec(DbCompAlgorithm algorithm)
+	{
+		try
+		{
+			return Response.ok(AlgorithmSpec.read(algorithm.getExecClass())).build();
+		}
+		catch (ClassNotFoundException | LinkageError | IllegalArgumentException ex)
+		{
+			log.debug("Installed algorithm specification is unavailable for {}",
+					algorithm.getExecClass(), ex);
+			return Response.status(Response.Status.NOT_FOUND)
+					.entity("Installed annotated algorithm is unavailable: " + ex.getMessage()).build();
+		}
+	}
 	@GET
 	@Path("algorithmrefs")
 	@Produces(MediaType.APPLICATION_JSON)
@@ -214,7 +277,9 @@ public final class AlgorithmResources extends OpenDcsResource
 					@ApiResponse(responseCode = "201", description = "Successfully Created",
 							content = @Content(mediaType = MediaType.APPLICATION_JSON,
 									schema = @Schema(implementation = ApiAlgorithm.class))),
-					@ApiResponse(responseCode = "500", description = "Internal Server Error")
+					@ApiResponse(responseCode = "500", description = "Internal Server Error",
+							content = @Content(mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = Status.class)))
 			}
 	)
 	public Response postAlgorithm(ApiAlgorithm algo) throws DbIoException
@@ -314,12 +379,15 @@ public final class AlgorithmResources extends OpenDcsResource
 					@ApiResponse(responseCode = "201", description = "Successfully imported",
 							content = @Content(mediaType = MediaType.APPLICATION_JSON,
 									array = @ArraySchema(schema = @Schema(implementation = ApiAlgorithm.class)))),
+					@ApiResponse(responseCode = "404", description = "One or more requested exec classes "
+							+ "could not be located in the catalog"),
 					@ApiResponse(responseCode = "500", description = "Internal Server Error")
 			}
 	)
-	public Response importAlgorithmsFromCatalog(List<String> execClassNames) throws DbIoException
+	public Response importAlgorithmsFromCatalog(List<String> execClassNames) throws DbIoException, WebAppException
 	{
 		Set<String> requested = new HashSet<>(execClassNames);
+		Set<String> unmatched = new HashSet<>(requested);
 		List<ApiAlgorithm> imported = new ArrayList<>();
 		try (AlgorithmDAI dai = getLegacyTimeseriesDB().makeAlgorithmDAO())
 		{
@@ -329,8 +397,18 @@ public final class AlgorithmResources extends OpenDcsResource
 				{
 					dai.writeAlgorithm(algo);
 					imported.add(map(algo));
+					unmatched.remove(algo.getExecClass());
 				}
 			}
+		}
+		// The catalog is re-scanned for this request rather than reused from the GET call, so it's
+		// possible for a requested exec class to no longer be found (e.g. it was already imported and
+		// removed from the "available" set, or the underlying file disappeared). Silently reporting
+		// success in that case hides the fact that nothing was written to the database, so surface it.
+		if (!unmatched.isEmpty())
+		{
+			throw new DatabaseItemNotFoundException(
+					"Unable to locate the following algorithm(s) in the catalog: " + String.join(", ", unmatched));
 		}
 		return Response.status(Response.Status.CREATED).entity(imported).build();
 	}
@@ -349,6 +427,9 @@ public final class AlgorithmResources extends OpenDcsResource
 			responses = {
 					@ApiResponse(responseCode = "204", description = "Successfully deleted algorithm"),
 					@ApiResponse(responseCode = "400", description = "Bad Request - Missing required parameter"),
+					@ApiResponse(responseCode = "409", description = "Conflict - Algorithm is used by one or more computations",
+							content = @Content(mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = Status.class))),
 					@ApiResponse(responseCode = "500", description = "Internal Server Error")
 			}
 	)

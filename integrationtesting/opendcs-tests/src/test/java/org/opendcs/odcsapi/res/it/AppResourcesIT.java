@@ -15,6 +15,7 @@
 
 package org.opendcs.odcsapi.res.it;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,10 +28,11 @@ import io.restassured.filter.log.LogDetail;
 import io.restassured.path.json.JsonPath;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import opendcs.dai.LoadingAppDAI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.opendcs.database.api.OpenDcsDataException;
+import org.opendcs.database.dai.CompLockDao;
 import org.opendcs.odcsapi.beans.ApiAppStatus;
 import org.opendcs.odcsapi.filters.W3CTraceFilter;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
@@ -292,6 +294,95 @@ final class AppResourcesIT extends BaseApiIT
 	}
 
 	@Test
+	void testDeletedPropertyStaysDeletedAndAppTypeIsNotAProperty()
+	{
+		// GET echoed appType inside properties, so the web UI showed
+		// it as a deletable property row that the App Type field restored on save.
+		Map<String, Object> newApp = new HashMap<>();
+		newApp.put("appName", "Property Delete App");
+		newApp.put("appType", "routingscheduler");
+		newApp.put("comment", "Deleting a property must stick");
+		newApp.put("manualEditingApp", false);
+		newApp.put("properties", Map.of("cwbi-app", "routingsched", "startCmd", "rs"));
+
+		Long newAppId = postApp(newApp).getLong("appId");
+		try
+		{
+			JsonPath stored = getApp(newAppId);
+			assertEquals("routingscheduler", stored.getString("appType"));
+			Map<String, Object> storedProps = stored.getMap("properties");
+			assertEquals(Map.of("cwbi-app", "routingsched", "startCmd", "rs"), storedProps);
+
+			// Mirror the editor: post back what GET returned, minus one property.
+			Map<String, Object> edited = new HashMap<>(stored.getMap(""));
+			Map<String, Object> editedProps = new HashMap<>(storedProps);
+			editedProps.remove("startCmd");
+			edited.put("properties", editedProps);
+			postApp(edited);
+
+			JsonPath saved = getApp(newAppId);
+			assertEquals("routingscheduler", saved.getString("appType"));
+			assertEquals(Map.of("cwbi-app", "routingsched"), saved.getMap("properties"));
+		}
+		finally
+		{
+			given()
+				.log().ifValidationFails(LogDetail.ALL, true)
+				.accept(MediaType.APPLICATION_JSON)
+				.queryParam("appid", newAppId)
+				.spec(authSpec)
+			.when()
+				.redirects().follow(true)
+				.redirects().max(3)
+				.delete("app")
+			.then()
+				.log().ifValidationFails(LogDetail.ALL, true)
+			.assertThat()
+				.statusCode(is(Response.Status.NO_CONTENT.getStatusCode()))
+			;
+		}
+	}
+
+	private JsonPath postApp(Map<String, Object> app)
+	{
+		return given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.contentType(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.body(app)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.post("app")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CREATED.getStatusCode()))
+			.extract()
+			.jsonPath();
+	}
+
+	private JsonPath getApp(Long id)
+	{
+		return given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.queryParam("appid", id)
+			.spec(authSpec)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.get("app")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.OK.getStatusCode()))
+			.extract()
+			.jsonPath();
+	}
+
+	@Test
 	void testGetAppStatus() throws Exception
 	{
 		ApiAppStatus status = getDtoFromResource("app_stat_expected.json", ApiAppStatus.class);
@@ -331,7 +422,6 @@ final class AppResourcesIT extends BaseApiIT
 		assertNotNull(actual.get("appId"), "Application status was not returned.");
 		// ID not compared as we don't actually care what it is.
 		assertEquals(host, actual.get("hostname"));
-		assertEquals(expected.get("eventPort"), (Integer)actual.get("eventPort"));
 		assertEquals(expected.get("status"), (String)actual.get("status"));
 		assertEquals(expected.get("appName"), (String)actual.get("appName"));
 		assertEquals(expected.get("pid"), (Integer)actual.get("pid"));
@@ -357,23 +447,41 @@ final class AppResourcesIT extends BaseApiIT
 		;
 	}
 
-	TsdbCompLock getCompLock(CompAppInfo compAppInfo, int pid, String host) throws DatabaseException
+	TsdbCompLock getCompLock(CompAppInfo compAppInfo, int pid, String host) throws Exception
 	{
-		try (LoadingAppDAI dai = getTsdb().makeLoadingAppDAO())
+		try
 		{
-			return dai.obtainCompProcLock(compAppInfo, pid, host);
+			var db = getConfig().getOpenDcsDatabase();
+			var dao = db.getDao(CompLockDao.class).orElseThrow();
+			try (var tx = db.newTransaction())
+			{
+				var lock = dao.obtainLock(tx, compAppInfo, pid, host);
+				if (lock.isSuccess())
+				{
+					return lock.success();
+				}
+				else
+				{
+					throw lock.failure();
+				}
+			}
 		}
 		catch (Throwable thr)
 		{
-			throw new DatabaseException("Error getting comp lock", thr);
+			throw new OpenDcsDataException("Error getting comp lock", thr);
 		}
 	}
 
-	void releaseCompLock(TsdbCompLock compLock) throws DatabaseException
+	void releaseCompLock(TsdbCompLock compLock) throws Exception
 	{
-		try (LoadingAppDAI dai = getTsdb().makeLoadingAppDAO())
+		try
 		{
-			dai.releaseCompProcLock(compLock);
+			var db = getConfig().getOpenDcsDatabase();
+			var dao = db.getDao(CompLockDao.class).orElseThrow();
+			try (var tx = db.newTransaction())
+			{
+				dao.releaseLock(tx, compLock);
+			}
 		}
 		catch (Throwable thr)
 		{

@@ -1,6 +1,7 @@
 package org.opendcs.database.impl.opendcs.dao;
 
 import static org.opendcs.utils.sql.SqlQueries.addLimitOffset;
+import static org.opendcs.utils.sql.SqlQueries.fromDual;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -22,6 +23,7 @@ import org.opendcs.database.model.mappers.sites.OpenDcsSiteNameMapper;
 import org.opendcs.database.model.mappers.sites.OpenDcsSiteReducer;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.opendcs.utils.sql.GenericColumns;
+import org.opendcs.utils.sql.PropertyBindings;
 import org.opendcs.utils.sql.SqlErrorMessages;
 import org.opendcs.utils.sql.SqlKeywords;
 import org.opendcs.utils.sql.SqlQueries;
@@ -49,6 +51,23 @@ import decodes.util.DecodesSettings;
 public class OpenDcsSiteDaoImpl implements SiteDao
 {
     private static final Logger log = OpenDcsLoggerFactory.getLogger();
+
+    public static final String SITE_COLUMNS = """
+            site.id s_id, site.latitude s_latitude, site.longitude s_longitude,
+            site.nearestcity s_nearestcity, site.state s_state, site.region s_region,
+            site.timezone s_timezone, site.country s_country, site.elevation s_elevation,
+            site.elevunitabbr s_elevunitabbr, site.description s_description, site.active_flag s_active_flag,
+            site.location_type s_location_type, site.modify_time s_modify_time, site.public_name s_public_name
+        """;
+
+    public static final String SITE_COLUMN_KEY = "site_columns";
+
+    public static final String SITE_NAME_COLUMNS = """
+                sn.nametype sn_nametype, sn.sitename sn_sitename, sn.dbnum sn_dbnum, sn.agency_cd sn_agency_cd
+            """;
+
+    public static final String SITE_NAME_COLUMNS_KEY = "site_name_columns";
+
     /**
      * order asc on the inner nametype is to keep the general output predicatable.
      * There <b>shouldn't</b> be any Sites without a Preferred SiteName so this is
@@ -72,13 +91,9 @@ public class OpenDcsSiteDaoImpl implements SiteDao
                 order by sitename <collate> asc
                 <limit>
             )
-            select site.id s_id, site.latitude s_latitude, site.longitude s_longitude,
-                   site.nearestcity s_nearestcity, site.state s_state, site.region s_region,
-                   site.timezone s_timezone, site.country s_country, site.elevation s_elevation,
-                   site.elevunitabbr s_elevunitabbr, site.description s_description, site.active_flag s_active_flag,
-                   site.location_type s_location_type, site.modify_time s_modify_time, site.public_name s_public_name,
+            select <site_columns>,
 
-                   sn.nametype sn_nametype, sn.sitename sn_sitename, sn.dbnum sn_dbnum, sn.agency_cd sn_agency_cd,
+                   <site_name_columns>,
 
                    prop.prop_name p_prop_name, prop.prop_value p_prop_value
 
@@ -95,6 +110,35 @@ public class OpenDcsSiteDaoImpl implements SiteDao
 
     private static final String DELETE_NAMES = "delete from sitename where siteid = :id";
     private static final String DELETE_PROPS = "delete from site_property where site_id = :id";
+    private static final String MERGE_SITE = """
+            merge into site
+            using (
+                select
+                    :id id, :latitude latitude, :longitude longitude, :nearestcity nearestcity,
+                    :state state, :region region, :timezone timezone, :country country,
+                    :elevation elevation, :elevunitabbr elevunitabbr, :description description,
+                    :active_flag active_flag, :location_type location_type, :modify_time modify_time,
+                    :public_name public_name <dual>
+                ) input
+            on (site.id = input.id)
+            when matched then
+                update set
+                    latitude = input.latitude, longitude = input.longitude,
+                    nearestcity = input.nearestcity, state = input.state, region = input.region,
+                    timezone = input.timezone, country = input.country, elevation = input.elevation,
+                    elevunitabbr = input.elevunitabbr, description = input.description,
+                    active_flag = input.active_flag, location_type = input.location_type,
+                    modify_time = input.modify_time, public_name = input.public_name
+            when not matched then
+                insert(
+                    id, latitude, longitude, nearestcity,state, region, timezone, country,
+                    elevation, elevunitabbr, description, active_flag, location_type, modify_time,
+                    public_name)
+                values(input.id, input.latitude, input.longitude, input.nearestcity,input.state,
+                       input.region, input.timezone, input.country, input.elevation, input.elevunitabbr,
+                       input.description, input.active_flag, input.location_type, input.modify_time,
+                       input.public_name)
+            """;
 
     public static final Pattern WHITE_SPACE = Pattern.compile("[\\h\\v\\p{IsWhite_Space}]+");
 
@@ -117,11 +161,13 @@ public class OpenDcsSiteDaoImpl implements SiteDao
             query.define(SqlQueries.COLLATE_CLAUSE, SqlQueries.collateClauseFor(dbEngine))
                  .define(SqlQueries.WHERE_CLAUSE, "where siteid = :id")
                  .define(SqlQueries.LIMIT_CLAUSE, "")
+                 .define(SITE_COLUMN_KEY, SITE_COLUMNS)
+                 .define(SITE_NAME_COLUMNS_KEY, SITE_NAME_COLUMNS)
                  .bind("preferredType", preferredType)
                  .bind(GenericColumns.ID.column(), id);
 
             return query.registerRowMapper(OpenDcsSiteMapper.withPrefix("s"))
-                        .registerRowMapper(PropertiesMapper.withPrefix("p", true))
+                        .registerRowMapper(PropertiesMapper.withPrefix("p"))
                         .registerRowMapper(OpenDcsSiteNameMapper.withPrefix("sn"))
                         .reduceRows(new OpenDcsSiteReducer("s"))
                         .findFirst();
@@ -190,38 +236,10 @@ public class OpenDcsSiteDaoImpl implements SiteDao
         var ctx = tx.getContext();
         var keyGen = ctx.getGenerator(KeyGenerator.class)
                         .orElseThrow(() -> new OpenDcsDataException("No key generator configured."));
-        final var mergeSql = """
-                    merge into site
-                    using (
-                        select
-                            :id id, :latitude latitude, :longitude longitude, :nearestcity nearestcity,
-                            :state state, :region region, :timezone timezone, :country country,
-                            :elevation elevation, :elevunitabbr elevunitabbr, :description description,
-                            :active_flag active_flag, :location_type location_type, :modify_time modify_time,
-                            :public_name public_name
-                        ) input
-                    on (site.id = input.id)
-                    when matched then
-                        update set
-                            latitude = input.latitude, longitude = input.longitude,
-                            nearestcity = input.nearestcity, state = input.state, region = input.region,
-                            timezone = input.timezone, country = input.country, elevation = input.elevation,
-                            elevunitabbr = input.elevunitabbr, description = input.description,
-                            active_flag = input.active_flag, location_type = input.location_type,
-                            modify_time = input.modify_time, public_name = input.public_name
-                    when not matched then
-                        insert(
-                            id, latitude, longitude, nearestcity,state, region, timezone, country,
-                            elevation, elevunitabbr, description, active_flag, location_type, modify_time,
-                            public_name)
-                        values(input.id, input.latitude, input.longitude, input.nearestcity,input.state,
-                               input.region, input.timezone, input.country, input.elevation, input.elevunitabbr,
-                               input.description, input.active_flag, input.location_type, input.modify_time,
-                               input.public_name)
-                """;
-        try (var merge = handle.createUpdate(mergeSql);
+        try (var merge = handle.createUpdate(MERGE_SITE)
+                               .define("dual", fromDual(ctx.getDatabaseEngine()));
             var deleteProps = handle.createUpdate(DELETE_PROPS);
-            var insertProps = handle.prepareBatch("insert into site_property(site_id, prop_name, prop_value) values (:id, :name, :value)");
+            var insertProps = handle.prepareBatch("insert into site_property(site_id, prop_name, prop_value) values (:id, :prop_name, :prop_value)");
             var deleteNames = handle.createUpdate(DELETE_NAMES);
             var insertNames = handle.prepareBatch("insert into sitename(siteid, nametype, sitename, dbnum, agency_cd) values (:id, :nametype, :sitename, :dbnum, :agency_code)")
             )
@@ -274,14 +292,7 @@ public class OpenDcsSiteDaoImpl implements SiteDao
             insertNames.execute();
 
 
-            site.getProperties().forEach((k,v) ->
-            {
-                insertProps.bind(GenericColumns.ID.column(), bindKey);
-                insertProps.bind(GenericColumns.NAME.column(), k.toString());
-                var toSave = v != null ? v.toString() : "";
-                insertProps.bind("value", toSave);
-                insertProps.add();
-            });
+            PropertyBindings.addProperties(insertProps, OpenDcsSiteMapper.Columns.ID.column(), bindKey, site.getProperties());
             insertProps.execute();
             return getById(tx, bindKey).orElseThrow(() -> new OpenDcsDataException("Unable to retrieve site we just saved."));
         }
@@ -320,6 +331,8 @@ public class OpenDcsSiteDaoImpl implements SiteDao
         try (var query = handle.createQuery(SELECT_QUERY))
         {
             query.define(SqlQueries.COLLATE_CLAUSE, SqlQueries.collateClauseFor(dbEngine))
+                 .define(SITE_COLUMN_KEY, SITE_COLUMNS)
+                 .define(SITE_NAME_COLUMNS_KEY, SITE_NAME_COLUMNS)
                  .define(SqlQueries.WHERE_CLAUSE, "")
                  .define(SqlQueries.LIMIT_CLAUSE, addLimitOffset(limit, offset))
                  .bind("preferredType", preferredType);
@@ -333,7 +346,7 @@ public class OpenDcsSiteDaoImpl implements SiteDao
             }
 
             return query.registerRowMapper(OpenDcsSiteMapper.withPrefix("s"))
-                        .registerRowMapper(PropertiesMapper.withPrefix("p", true))
+                        .registerRowMapper(PropertiesMapper.withPrefix("p"))
                         .registerRowMapper(OpenDcsSiteNameMapper.withPrefix("sn"))
                         .reduceRows(new OpenDcsSiteReducer("s"))
                         .map(s -> s)

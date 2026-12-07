@@ -20,6 +20,7 @@ configurations {
 }
 
 dependencies {
+    testAnnotationProcessor(project(":opendcs-annotations")) // for those few embedded elements like algorithms we may have.
     implementation project(":install")
     implementation(libs.bundles.junit)
     implementation(libs.bundles.junit.platform)
@@ -69,8 +70,6 @@ dependencies {
     testImplementation(libs.jwt)
     testImplementation(libs.swagger.parser)
     testImplementation(libs.swagger.models)
-    testImplementation(libs.selenium)
-    testImplementation(libs.web.driver.manager)
     testRuntimeOnly(libs.byte.buddy)
     runtimeOnly(libs.bundles.faster.xml)
     runtimeOnly(libs.com.faster.xml.jackson.databind) // for swagger compatibility
@@ -242,7 +241,16 @@ tasks.register('runApi', JavaExec) {
     systemProperties += project.properties.findAll { k, v -> k.toLowerCase().startsWith("testcontainer") }
     systemProperties += project.properties.findAll { k, v -> k.toLowerCase().startsWith("opendcs") }
     systemProperties.put("org.apache.tomcat.util.digester.PROPERTY_SOURCE", "org.apache.tomcat.util.digester.EnvironmentPropertySource")
-    systemProperties.put("java.util.logging.config.file", "build/tomcat/conf/logging.properties")
+    jvmArgs += "-Dlogback.configurationFile=${projectDir}/src/test/test-config/logback-test-driver.xml"
+    jvmArgs += "-DAPP_NAME=run-api"
+
+    def tmpdir = "${project.layout.buildDirectory.get()}/run-api"
+    doFirst {
+        project.mkdir(tmpdir)
+    }
+
+    jvmArgs += "-Djava.io.tmpdir=${tmpdir}"
+
     systemProperties.put("DCSTOOL_USERDIR", "build/resources/test/tomcat/conf")
 
     def port = project.findProperty("opendcs.tomcat.port") ?: "7000"

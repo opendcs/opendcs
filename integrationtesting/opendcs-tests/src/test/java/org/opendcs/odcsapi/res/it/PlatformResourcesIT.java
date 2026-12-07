@@ -1,5 +1,5 @@
 /*
- *  Copyright 2025 OpenDCS Consortium and its Contributors
+ *  Copyright 2025-2026 OpenDCS Consortium and its Contributors
  *
  *  Licensed under the Apache License, Version 2.0 (the "License")
  *  you may not use this file except in compliance with the License.
@@ -31,6 +31,7 @@ import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.opendcs.fixtures.annotations.EnableIfTsDb;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
 
@@ -336,9 +337,11 @@ final class PlatformResourcesIT extends BaseApiIT
 		.assertThat()
 			.statusCode(is(Response.Status.OK.getStatusCode()))
 			.extract()
-		;
+		;		
 
 		JsonPath actual = response.body().jsonPath();
+		log.info(expected.prettyPrint());
+		log.info(actual.prettyPrint());
 		assertNotNull(actual);
 		var nameAndDesignator = expected.getString("name") + "-" + expected.getString("designator");
 		final var actualPlatform = actual.setRootPath("find { it -> it.name == '" + nameAndDesignator + "'}");
@@ -587,6 +590,89 @@ final class PlatformResourcesIT extends BaseApiIT
 	}
 
 	@Test
+	@EnableIfTsDb({"OpenDCS-Postgres"})
+	void testDeleteSiteUsedByPlatformFails()
+	{
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.queryParam("siteid", siteId)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.delete("site")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CONFLICT.getStatusCode()))
+			.body("message", equalTo("Cannot perform operation because the data is in use."))
+		;
+	}
+
+	@Test
+	void testDeleteConfigUsedByPlatformFails()
+	{
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.queryParam("configid", configId)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.delete("config")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CONFLICT.getStatusCode()))
+			.body("message", equalTo("Cannot perform operation because the data is in use."))
+		;
+	}
+
+	@Test
+	void testDeleteNetlistUsedByRoutingSpecFails()
+	{
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.queryParam("netlistid", netListId)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.delete("netlist")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CONFLICT.getStatusCode()))
+			.body("message", equalTo("Cannot delete network list with ID " + netListId
+				+ " because it is used by the following routing specs: TestRoutingSpec"))
+		;
+	}
+
+	@Test
+	void testDeleteDataSourceUsedByRoutingSpecFails()
+	{
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.queryParam("datasourceid", dataSourceId)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.delete("datasource")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CONFLICT.getStatusCode()))
+			.body("message", equalTo("Cannot delete datasource with ID " + dataSourceId
+				+ " because it is used by the following routing specs: TestRoutingSpec"))
+		;
+	}
+
+	@Test
 	void testGetPlatformStats() throws Exception
 	{
 		ScheduleEntryStatus scheduleEntryStatus = new ScheduleEntryStatus(DbKey.NullKey);
@@ -673,9 +759,11 @@ final class PlatformResourcesIT extends BaseApiIT
 				assertEquals(expectedItem.get("lastMessage"), entry.get("lastMessage"));
 				assertEquals(expectedItem.get("annotation"), entry.get("annotation"));
 				assertEquals(expectedItem.get("lastContact"), entry.get("lastContact"));
+				assertEquals(expectedItem.get("siteName"), entry.get("siteName"));
 				found = true;
 			}
 		}
-		assertTrue(found);
+		final var forLog = response;
+		assertTrue(found, forLog::asPrettyString);
 	}
 }

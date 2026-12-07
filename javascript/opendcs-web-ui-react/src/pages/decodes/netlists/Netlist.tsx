@@ -1,7 +1,7 @@
-import { use, useCallback, useMemo, useReducer } from "react";
+import { use, useCallback, useMemo, useReducer, useState } from "react";
 import { Card, Col, Form, FormGroup, Placeholder, Row } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
-import type { ApiNetList, ApiNetListItem } from "opendcs-api";
+import type { ApiNetList, ApiNetListItem, ApiPlatformRef } from "opendcs-api";
 import { DetailFade } from "../../../components/data-table";
 import {
   CancelButton,
@@ -9,7 +9,9 @@ import {
   INPUT_H,
   LABEL_H,
   SaveButton,
+  SaveErrorAlert,
 } from "../../../components/forms";
+import { useSaveError } from "../../../hooks/useSaveError";
 import type { CancelAction, SaveAction } from "../../../util/Actions";
 import { RefListSelect } from "../routing/RoutingSelects";
 import { NetlistReducer, type UiNetlist } from "./NetlistReducer";
@@ -81,17 +83,28 @@ export interface NetlistProperties {
   details: Promise<NetlistDetails> | NetlistDetails;
   actions?: SaveAction<ApiNetList> & CancelAction<number>;
   edit?: boolean;
+  /** All platforms, for selecting netlist items. */
+  platforms?: ApiPlatformRef[];
+  platformsLoading?: boolean;
 }
 
 export const Netlist: React.FC<NetlistProperties> = ({
   details,
   actions = {},
   edit = false,
+  platforms,
+  platformsLoading = false,
 }) => {
   const [t] = useTranslation(["netlists", "translation"]);
   const resolved = details instanceof Promise ? use(details) : details;
   const provided = resolved.netlist;
   const [local, dispatch] = useReducer(NetlistReducer, provided);
+  const { saveError, clearSaveError, attemptSave } = useSaveError(
+    t("netlists:save_error"),
+    "Netlist save failed",
+  );
+  // The NETWORKLIST columns are NOT NULL, so a blank field can only fail on the server.
+  const [incomplete, setIncomplete] = useState(false);
 
   const itemsList = useMemo(() => Object.values(local.items ?? {}), [local.items]);
 
@@ -117,8 +130,20 @@ export const Netlist: React.FC<NetlistProperties> = ({
   );
 
   const saveNetlist = useCallback(() => {
-    actions.save?.(local as ApiNetList);
-  }, [actions, local]);
+    const missing =
+      !local.name?.trim() || !local.transportMediumType || !local.siteNameTypePref;
+    setIncomplete(missing);
+    if (missing) {
+      clearSaveError();
+      return;
+    }
+    void attemptSave(() => actions.save?.(local as ApiNetList));
+  }, [actions, local, attemptSave, clearSaveError]);
+
+  const dismissError = useCallback(() => {
+    setIncomplete(false);
+    clearSaveError();
+  }, [clearSaveError]);
 
   const cancel = useCallback(() => {
     if (provided.netlistId !== undefined) actions.cancel?.(provided.netlistId);
@@ -186,12 +211,22 @@ export const Netlist: React.FC<NetlistProperties> = ({
               <NetlistItemsTable
                 items={itemsList}
                 edit={edit}
+                platforms={platforms}
+                platformsLoading={platformsLoading}
+                transportMediumType={local.transportMediumType}
+                siteNameTypePref={local.siteNameTypePref}
                 onSave={onItemSave}
                 onRemove={onItemRemove}
               />
             </Col>
           </Row>
 
+          {edit && (
+            <SaveErrorAlert
+              error={incomplete ? t("netlists:required_fields") : saveError}
+              onClose={dismissError}
+            />
+          )}
           {edit && (
             <EditFormActions>
               <CancelButton

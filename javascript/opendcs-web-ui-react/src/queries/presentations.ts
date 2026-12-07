@@ -11,6 +11,7 @@ import {
   type ApiPresentationRef,
 } from "opendcs-api";
 import { useApi } from "../contexts/app/ApiContext";
+import { DELETE_TOASTS } from "../contexts/app/mutationToasts";
 import { presentationKeys } from "./keys";
 
 const usePresentationsApi = () => {
@@ -66,6 +67,14 @@ export const useSavePresentationMutation = (
     },
     ...options,
     onSuccess: (...args) => {
+      const variables = args[1];
+      // Force a cache miss on the detail so the next open always fetches fresh
+      // data from the server rather than serving a stale cached copy.
+      if (variables.groupId != null && variables.groupId > 0) {
+        queryClient.removeQueries({
+          queryKey: presentationKeys.detail(org, variables.groupId),
+        });
+      }
       queryClient.invalidateQueries({ queryKey: presentationKeys.all(org) });
       options?.onSuccess?.(...args);
     },
@@ -79,6 +88,7 @@ export const useDeletePresentationMutation = (
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (groupId: number) => presentationApi.deletePresentation(org, groupId),
+    meta: DELETE_TOASTS,
     ...options,
     onSuccess: (...args) => {
       queryClient.invalidateQueries({ queryKey: presentationKeys.all(org) });

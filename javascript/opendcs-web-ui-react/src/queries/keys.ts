@@ -76,11 +76,32 @@ export const appKeys = {
 export const tsGroupKeys = {
   all: (org: string) => ["tsGroups", org] as const,
   list: (org: string) => [...tsGroupKeys.all(org), "list"] as const,
+  detail: (org: string, groupId: number) =>
+    [...tsGroupKeys.all(org), "detail", groupId] as const,
+  // Expansion reflects the *saved* definition, so it is keyed by group id and
+  // dropped whenever that group is re-saved.
+  expand: (org: string, groupId: number) =>
+    [...tsGroupKeys.all(org), "expand", groupId] as const,
+};
+
+export const timeSeriesKeys = {
+  all: (org: string) => ["timeSeries", org] as const,
+  refs: (org: string, active: boolean) =>
+    [...timeSeriesKeys.all(org), "refs", active] as const,
 };
 
 export const refListKeys = {
   all: (org: string) => ["refLists", org] as const,
   list: (org: string) => [...refListKeys.all(org), "list"] as const,
+};
+
+// Property specs describe what an OpenDCS class accepts, so they are keyed by
+// class rather than under whichever entity asks for them: saving that entity
+// must not throw them away.
+export const propSpecKeys = {
+  all: (org: string) => ["propSpecs", org] as const,
+  detail: (org: string, execClass: string) =>
+    [...propSpecKeys.all(org), "detail", execClass] as const,
 };
 
 export const unitKeys = {

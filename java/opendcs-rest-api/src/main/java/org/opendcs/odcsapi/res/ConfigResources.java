@@ -31,6 +31,7 @@ import decodes.db.DatabaseException;
 import decodes.db.DecodesScript;
 import decodes.db.DecodesScriptException;
 import decodes.db.EngineeringUnit;
+import decodes.db.EquipmentModel;
 import decodes.db.FormatStatement;
 import decodes.db.LinearConverter;
 import decodes.db.NullConverter;
@@ -73,6 +74,7 @@ import org.opendcs.odcsapi.beans.ApiConfigSensor;
 import org.opendcs.odcsapi.beans.ApiPlatformConfig;
 import org.opendcs.odcsapi.beans.ApiScriptFormatStatement;
 import org.opendcs.odcsapi.beans.ApiUnitConverter;
+import org.opendcs.odcsapi.beans.Status;
 import org.opendcs.odcsapi.dao.DbException;
 import org.opendcs.odcsapi.errorhandling.DatabaseItemNotFoundException;
 import org.opendcs.odcsapi.errorhandling.MissingParameterException;
@@ -212,6 +214,11 @@ public final class ConfigResources extends OpenDcsResource
 		apiConfig.setName(config.getName());
 		apiConfig.setNumPlatforms(config.numPlatformsUsing);
 		apiConfig.setDescription(config.description);
+		EquipmentModel em = config.getEquipmentModel();
+		if (em != null && !DbKey.isNull(em.getId()))
+		{
+			apiConfig.setEquipmentId(em.getId().getValue());
+		}
 		List<ApiConfigSensor> sensors = new ArrayList<>();
 		config.getSensors().forEachRemaining(sensor -> {
 			ApiConfigSensor apiSensor = new ApiConfigSensor();
@@ -328,17 +335,18 @@ public final class ConfigResources extends OpenDcsResource
 	public Response postConfig(ApiPlatformConfig config) throws WebAppException
 	{
 		final var db = createDb();
+		final var dataTypeDao = db.getDao(DataTypeDao.class).orElseThrow();
+		final var dao = db.getDao(DecodesConfigDao.class).orElseThrow(() -> UNABLE_TO_GET_CONFIG_DAO);
 		try (var tx = db.newTransaction())
 		{
-			final var dataTypeDao = db.getDao(DataTypeDao.class).orElseThrow();
-			final var dao = db.getDao(DecodesConfigDao.class).orElseThrow(() -> UNABLE_TO_GET_CONFIG_DAO);
-			var configIn = map(config, dataTypeDao, tx);
-
-			final var configOut =  dao.save(tx, configIn);
-
-			return Response.status(Response.Status.CREATED)
-						   .entity(map(configOut))
-						   .build();
+			return tx.wrapErrors(() ->
+			{
+				var configIn = map(config, dataTypeDao, tx);
+				final var configOut =  dao.save(tx, configIn);
+				return Response.status(Response.Status.CREATED)
+							   .entity(map(configOut))
+							   .build();
+			});
 		}
 		catch (OpenDcsDataException ex)
 		{
@@ -353,60 +361,18 @@ public final class ConfigResources extends OpenDcsResource
 		try
 		{
 			PlatformConfig pc = new PlatformConfig(config.getName());
-			if (config.getConfigId() != null)
-			{
-				pc.setId(DbKey.createDbKey(config.getConfigId()));
-			}
-			else
-			{
-				pc.setId(DbKey.NullKey);
-			}
+			pc.setId(config.getConfigId() != null ? DbKey.createDbKey(config.getConfigId()) : DbKey.NullKey);
 			pc.description = config.getDescription();
 			pc.numPlatformsUsing = config.getNumPlatforms();
 
 			pc.configName = config.getName();
-			pc.decodesScripts = map(config.getScripts(), pc);
-			Set<Integer> seenSensorNumbers = new HashSet<>();
-			for (ApiConfigSensor sensor : config.getConfigSensors())
+			if (config.getEquipmentId() != null)
 			{
-				if (!seenSensorNumbers.add(sensor.getSensorNumber()))
-				{
-					throw new WebAppException(Response.Status.BAD_REQUEST.getStatusCode(),
-							"Duplicate sensor number: " + sensor.getSensorNumber());
-				}
-				ConfigSensor configSensor = new ConfigSensor(null, sensor.getSensorNumber());
-				configSensor.sensorName = sensor.getSensorName();
-				configSensor.platformConfig = pc;
-				Double absoluteMax = sensor.getAbsoluteMax();
-				if(absoluteMax != null)
-				{
-					configSensor.absoluteMax = absoluteMax;
-				}
-				Double absoluteMin = sensor.getAbsoluteMin();
-				if(absoluteMin != null)
-				{
-					configSensor.absoluteMin = absoluteMin;
-				}
-				configSensor.recordingInterval = sensor.getRecordingInterval();
-				configSensor.timeOfFirstSample = sensor.getTimeOfFirstSample();
-				configSensor.recordingMode = sensor.getRecordingMode().getCode();
-				configSensor.setUsgsStatCode(sensor.getUsgsStatCode());
-				for (Map.Entry<String, String> entry : sensor.getDataTypes().entrySet())
-				{
-					DataType dt = dataTypeDao.lookup(tx, entry.getKey(), entry.getValue())
-											 .orElse(null);
-					if(dt == null )
-					{
-						dt = new DataType(entry.getKey(), entry.getValue());
-					}
-					configSensor.addDataType(dt);
-				}
-				for (String name : sensor.getProperties().stringPropertyNames())
-				{
-					configSensor.setProperty(name, sensor.getProperties().getProperty(name));
-				}
-				pc.addSensor(configSensor);
+				pc.equipmentModel = new EquipmentModel();
+				pc.equipmentModel.setId(DbKey.createDbKey(config.getEquipmentId()));
 			}
+			pc.decodesScripts = map(config.getScripts(), pc);
+			mapSensors(config.getConfigSensors(), pc, dataTypeDao, tx);
 
 			return pc;
 		}
@@ -414,6 +380,58 @@ public final class ConfigResources extends OpenDcsResource
 		{
 			throw new OpenDcsDataException("Error mapping platform config", ex);
 		}
+	}
+
+	private static void mapSensors(List<ApiConfigSensor> sensors, PlatformConfig pc, DataTypeDao dataTypeDao,
+			DataTransaction tx) throws OpenDcsDataException, WebAppException
+	{
+		Set<Integer> seenSensorNumbers = new HashSet<>();
+		for (ApiConfigSensor sensor : sensors)
+		{
+			if (!seenSensorNumbers.add(sensor.getSensorNumber()))
+			{
+				throw new WebAppException(Response.Status.BAD_REQUEST.getStatusCode(),
+						"Duplicate sensor number: " + sensor.getSensorNumber());
+			}
+			pc.addSensor(mapSensor(sensor, pc, dataTypeDao, tx));
+		}
+	}
+
+	private static ConfigSensor mapSensor(ApiConfigSensor sensor, PlatformConfig pc, DataTypeDao dataTypeDao,
+			DataTransaction tx) throws OpenDcsDataException
+	{
+		ConfigSensor configSensor = new ConfigSensor(null, sensor.getSensorNumber());
+		configSensor.sensorName = sensor.getSensorName();
+		configSensor.platformConfig = pc;
+		Double absoluteMax = sensor.getAbsoluteMax();
+		if(absoluteMax != null)
+		{
+			configSensor.absoluteMax = absoluteMax;
+		}
+		Double absoluteMin = sensor.getAbsoluteMin();
+		if(absoluteMin != null)
+		{
+			configSensor.absoluteMin = absoluteMin;
+		}
+		configSensor.recordingInterval = sensor.getRecordingInterval();
+		configSensor.timeOfFirstSample = sensor.getTimeOfFirstSample();
+		configSensor.recordingMode = sensor.getRecordingMode().getCode();
+		configSensor.setUsgsStatCode(sensor.getUsgsStatCode());
+		for (Map.Entry<String, String> entry : sensor.getDataTypes().entrySet())
+		{
+			DataType dt = dataTypeDao.lookup(tx, entry.getKey(), entry.getValue())
+									 .orElse(null);
+			if(dt == null )
+			{
+				dt = new DataType(entry.getKey(), entry.getValue());
+			}
+			configSensor.addDataType(dt);
+		}
+		for (String name : sensor.getProperties().stringPropertyNames())
+		{
+			configSensor.setProperty(name, sensor.getProperties().getProperty(name));
+		}
+		return configSensor;
 	}
 
 	static Vector<DecodesScript> map(List<ApiConfigScript> scripts, PlatformConfig config) throws DbException
@@ -537,7 +555,7 @@ public final class ConfigResources extends OpenDcsResource
 	@Operation(
 			summary = "Delete Existing Config",
 			description = "Required argument configid must be passed.  \n\n"
-					+ "Error 405 will be returned if the referenced configuration is used by one "
+					+ "Error 409 will be returned if the referenced configuration is used by one "
 					+ "or more platforms and cannot be deleted.",
 			parameters = {
 					@Parameter(name = "configid", description = "The unique ID of the configuration to delete",
@@ -546,7 +564,9 @@ public final class ConfigResources extends OpenDcsResource
 			responses = {
 					@ApiResponse(responseCode = "204", description = "Successfully deleted the configuration"),
 					@ApiResponse(responseCode = "400", description = "Missing or invalid configid parameter"),
-					@ApiResponse(responseCode = "405", description = "Configuration is in use and cannot be deleted"),
+					@ApiResponse(responseCode = "409", description = "Configuration is in use and cannot be deleted",
+							content = @Content(mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = Status.class))),
 					@ApiResponse(responseCode = "500", description = "Database error occurred")
 			},
 			tags = {"REST - DECODES Platform Configurations"}
@@ -563,19 +583,18 @@ public final class ConfigResources extends OpenDcsResource
 
 
 		final var db = createDb();
+		final var dao = db.getDao(DecodesConfigDao.class).orElseThrow(() -> UNABLE_TO_GET_CONFIG_DAO);
 		try (var tx = db.newTransaction())
 		{
-			final var dao = db.getDao(DecodesConfigDao.class).orElseThrow(() -> UNABLE_TO_GET_CONFIG_DAO);
 			// no need to check if platforms use script, both the platform table
 			// has a foreign key on platformconfig that prevents deletion if used.
-			// will likely want to handle "foreign key errors" better
-			// but that should be generic to all deletes, not super specific.
-
-			dao.delete(tx, DbKey.createDbKey(configId));
-
-			return Response.noContent()
-					.entity("Config with ID " + configId + " deleted")
-					.build();
+			return tx.wrapErrors(() ->
+			{
+				dao.delete(tx, DbKey.createDbKey(configId));
+				return Response.noContent()
+						.entity("Config with ID " + configId + " deleted")
+						.build();
+			});
 		}
 		catch (OpenDcsDataException ex)
 		{

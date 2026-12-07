@@ -1,6 +1,6 @@
 package org.opendcs.database.model.mappers.equipmentmodel;
 
-import static org.opendcs.database.model.mappers.PrefixRowMapper.addUnderscoreIfMissing;
+import static org.opendcs.database.model.mappers.OpenDcsTableMapper.addUnderscoreIfMissing;
 
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -27,7 +27,7 @@ public class EquipmentModelReducer implements BiConsumer<Map<Long, EquipmentMode
     {
         var em = map.computeIfAbsent(rowView.getColumn(equipmentModelPrefix+GenericColumns.ID, Long.class),
                                      emId -> rowView.getRow(EquipmentModel.class));
-        var propName = rowView.getColumn(propertyPrefix+GenericColumns.NAME, String.class);
+        var propName = rowView.getColumn(propertyPrefix+PropertiesMapper.Columns.NAME.column(), String.class);
         if (propName != null)
         {
             var prop = rowView.getRow(PropertiesMapper.PAIR_STRING_STRING);

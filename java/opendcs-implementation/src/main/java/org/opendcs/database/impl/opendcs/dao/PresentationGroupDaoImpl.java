@@ -2,6 +2,7 @@
 package org.opendcs.database.impl.opendcs.dao;
 
 import static org.opendcs.utils.sql.SqlQueries.addLimitOffset;
+import static org.opendcs.utils.sql.SqlQueries.fromDual;
 
 import java.util.Date;
 import java.util.LinkedHashMap;
@@ -13,7 +14,6 @@ import java.util.Vector;
 import org.jdbi.v3.core.Handle;
 import org.opendcs.database.DatabaseQuerySettings;
 import org.opendcs.database.api.DataTransaction;
-import org.opendcs.database.api.DatabaseEngine;
 import org.opendcs.database.api.OpenDcsDataException;
 import org.opendcs.database.dai.PresentationGroupDao;
 import org.opendcs.database.impl.opendcs.jdbi.column.numeric.NullableDoubleArgumentFactory;
@@ -167,7 +167,7 @@ public class PresentationGroupDaoImpl implements PresentationGroupDao
         var keyGen = ctx.getGenerator(KeyGenerator.class)
                         .orElseThrow(() -> new OpenDcsDataException("No key generator configured."));
         var numericDate = ctx.getSettings(DatabaseQuerySettings.class)
-                             .map(settings -> settings.numericDate())
+                             .map(DatabaseQuerySettings::numericDate)
                              .orElse(true);
         final String mergeSql = """
                 merge into presentationgroup pg
@@ -186,7 +186,7 @@ public class PresentationGroupDaoImpl implements PresentationGroupDao
                 """;
         try (var merge = handle.createUpdate(mergeSql)
                                .define("numeric_date", numericDate)
-                               .define("dual", ctx.getDatabaseEngine() == DatabaseEngine.ORACLE ? " from dual " : ""))
+                               .define("dual", fromDual(ctx.getDatabaseEngine())))
         {
             DbKey id = group.getId();
             var existing = getByName(tx, group.groupName);
@@ -239,22 +239,24 @@ public class PresentationGroupDaoImpl implements PresentationGroupDao
         {
             deletePresentations.bind(GenericColumns.ID.column(), groupId).execute();
 
-            insertPresentations.registerArgument(new NullableDoubleArgumentFactory());
-            for (var dataPresentation: presentations)
+            if (!presentations.isEmpty())
             {
-                final var id = dataPresentation.idIsSet() ? dataPresentation.getId() : keyGen.getKey("datapresentation", handle.getConnection());
-                insertPresentations.bind(GenericColumns.ID.column(), id)
-                                   .bind("groupid", groupId)
-                                   .bind("datatypeid", dataPresentation.getDataType().getId())
-                                   .bind("unitabbr", dataPresentation.getUnitsAbbr())
-                                   .bindByType("equipmentid", null, DbKey.class) // not yet supported in code
-                                   .bind("maxdecimals", dataPresentation.getMaxDecimals())
-                                   .bind("max_value", dataPresentation.getMaxValue())
-                                   .bind("min_value", dataPresentation.getMinValue())
-                                   .add();
+                insertPresentations.registerArgument(new NullableDoubleArgumentFactory());
+                for (var dataPresentation: presentations)
+                {
+                    final var id = dataPresentation.idIsSet() ? dataPresentation.getId() : keyGen.getKey("datapresentation", handle.getConnection());
+                    insertPresentations.bind(GenericColumns.ID.column(), id)
+                                       .bind("groupid", groupId)
+                                       .bind("datatypeid", dataPresentation.getDataType().getId())
+                                       .bind("unitabbr", dataPresentation.getUnitsAbbr())
+                                       .bindByType("equipmentid", null, DbKey.class) // not yet supported in code
+                                       .bind("maxdecimals", dataPresentation.getMaxDecimals())
+                                       .bind("max_value", dataPresentation.getMaxValue())
+                                       .bind("min_value", dataPresentation.getMinValue())
+                                       .add();
+                }
+                insertPresentations.execute();
             }
-
-            insertPresentations.execute();
         }
     }
 

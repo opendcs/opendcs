@@ -21,6 +21,8 @@ export const SideBar = ({ open, onClose }: SideBarProps) => {
     "netlists",
     "presentations",
     "schedule",
+    "tsgroups",
+    "administration",
   ]);
   const location = useLocation();
 
@@ -128,11 +130,30 @@ export const SideBar = ({ open, onClose }: SideBarProps) => {
           </Nav.Link>
           <Nav.Link
             as={Link}
+            to="/tsgroups"
+            active={location.pathname === "/tsgroups"}
+            onClick={onClose}
+          >
+            {t("tsgroups:title")}
+          </Nav.Link>
+          <Nav.Link
+            as={Link}
             to="/loading-apps"
             active={location.pathname === "/loading-apps"}
             onClick={onClose}
           >
             {t("loadingapps:title")}
+          </Nav.Link>
+        </Nav>
+        <div className="odcs-sidebar__section-title">{t("administration:title")}</div>
+        <Nav className="flex-column">
+          <Nav.Link
+            as={Link}
+            to="/administration/import"
+            active={location.pathname === "/administration/import"}
+            onClick={onClose}
+          >
+            {t("administration:importTitle")}
           </Nav.Link>
         </Nav>
       </nav>

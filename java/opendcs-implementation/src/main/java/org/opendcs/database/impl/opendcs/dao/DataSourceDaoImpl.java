@@ -1,17 +1,19 @@
 package org.opendcs.database.impl.opendcs.dao;
 
 import static org.opendcs.utils.sql.SqlQueries.addLimitOffset;
+import static org.opendcs.utils.sql.SqlQueries.fromDual;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 
 import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.statement.Query;
 import org.opendcs.database.api.DataTransaction;
-import org.opendcs.database.api.DatabaseEngine;
 import org.opendcs.database.api.OpenDcsDataException;
 import org.opendcs.database.dai.DataSourceDao;
 import org.opendcs.database.model.mappers.datasource.DataSourceAccumulator;
+import org.opendcs.database.model.mappers.datasource.DataSourceMapper;
+import org.opendcs.database.model.mappers.datasource.DataSourceMapper.Columns;
 import org.opendcs.utils.sql.GenericColumns;
 import org.opendcs.utils.sql.SqlErrorMessages;
 import org.opendcs.utils.sql.SqlKeywords;
@@ -45,6 +47,9 @@ public class DataSourceDaoImpl implements DataSourceDao
                               dsm_sequencenum asc
             """;
 
+    private final DataSourceMapper sourceMapper = DataSourceMapper.withPrefix("ds");
+    private final DataSourceMapper memberMapper = DataSourceMapper.withPrefix("dsm");
+
     @Override
     public Optional<DataSource> getDataSource(DataTransaction tx, DbKey id) throws OpenDcsDataException
     {
@@ -54,13 +59,12 @@ public class DataSourceDaoImpl implements DataSourceDao
         var dbEngine = ctx.getDatabaseEngine();
         try (var query = handle.createQuery(SELECT_QUERY))
         {
+            registerMappers(query, sourceMapper, memberMapper);
             return query.define(SqlQueries.COLLATE_CLAUSE, SqlQueries.collateClauseFor(dbEngine))
                         .define(SqlQueries.WHERE_CLAUSE, "where id = :id")
                         .define(SqlQueries.LIMIT_CLAUSE, "")
-                        .bind(GenericColumns.ID.column(), id)
-                        .reduceResultSet(new LinkedHashMap<>(), DataSourceAccumulator.DATA_SOURCE_ACCUMULATOR)
-                        .values()
-                        .stream()
+                        .bind(Columns.ID.column(), id)
+                        .reduceRows(new DataSourceAccumulator(sourceMapper, memberMapper))
                         .findFirst();
         }
     }
@@ -74,13 +78,12 @@ public class DataSourceDaoImpl implements DataSourceDao
         var dbEngine = ctx.getDatabaseEngine();
         try (var query = handle.createQuery(SELECT_QUERY))
         {
+            registerMappers(query, sourceMapper, memberMapper);
             return query.define(SqlQueries.COLLATE_CLAUSE, SqlQueries.collateClauseFor(dbEngine))
                         .define(SqlQueries.WHERE_CLAUSE, "where name = :name")
                         .define(SqlQueries.LIMIT_CLAUSE, "")
-                        .bind(GenericColumns.NAME.column(), name)
-                        .reduceResultSet(new LinkedHashMap<>(), DataSourceAccumulator.DATA_SOURCE_ACCUMULATOR)
-                        .values()
-                        .stream()
+                        .bind(Columns.NAME.column(), name)
+                        .reduceRows(new DataSourceAccumulator(sourceMapper, memberMapper))
                         .findFirst();
         }
     }
@@ -105,7 +108,7 @@ public class DataSourceDaoImpl implements DataSourceDao
                     values(input.id, input.name, input.datasourcetype, input.datasourcearg)
                 """;
         try (var mergeQuery = handle.createUpdate(insertSql)
-                               .define("dual", dbEngine == DatabaseEngine.ORACLE ? "from dual" : "");
+                               .define("dual", fromDual(dbEngine));
              var deleteGroupQuery = handle.createUpdate("delete from datasourcegroupmember where groupid = :id");
              var insertGroupQuery = handle.prepareBatch("""
                      insert into datasourcegroupmember(groupid, sequencenum, memberid)
@@ -114,10 +117,10 @@ public class DataSourceDaoImpl implements DataSourceDao
              )
         {
             final DbKey id = dataSource.idIsSet() ? dataSource.getId() : keyGen.getKey("datasource", handle.getConnection());
-            mergeQuery.bind("id", id)
-                 .bind(GenericColumns.NAME.column(), dataSource.getName())
-                 .bind("datasourcetype", dataSource.dataSourceType)
-                 .bind("datasourcearg", dataSource.getDataSourceArg())
+            mergeQuery.bind(Columns.ID.column(), id)
+                 .bind(Columns.NAME.column(), dataSource.getName())
+                 .bind(Columns.SOURCE_TYPE.column(), dataSource.dataSourceType)
+                 .bind(Columns.SOURCE_ARGS.column(), dataSource.getDataSourceArg())
                  .execute();
 
             deleteGroupQuery.bind(GenericColumns.ID.column(), id).execute();
@@ -167,7 +170,7 @@ public class DataSourceDaoImpl implements DataSourceDao
             )
         {
             deleteMembers.bind(GenericColumns.ID.column(), id).execute();
-            deleteSource.bind(GenericColumns.ID.column(), id).execute();
+            deleteSource.bind(Columns.ID.column(), id).execute();
         }
     }
 
@@ -183,6 +186,7 @@ public class DataSourceDaoImpl implements DataSourceDao
             query.define(SqlQueries.COLLATE_CLAUSE, SqlQueries.collateClauseFor(dbEngine))
                  .define(SqlQueries.WHERE_CLAUSE, "")
                  .define(SqlQueries.LIMIT_CLAUSE, addLimitOffset(limit, offset));
+            registerMappers(query, sourceMapper, memberMapper);
             if (limit >= 0)
             {
                 query.bind(SqlKeywords.LIMIT, limit);
@@ -192,11 +196,14 @@ public class DataSourceDaoImpl implements DataSourceDao
                 query.bind(SqlKeywords.OFFSET, offset);
             }
 
-            return query.reduceResultSet(new LinkedHashMap<>(), DataSourceAccumulator.DATA_SOURCE_ACCUMULATOR)
-                        .values()
-                        .stream()
+            return query.reduceRows(new DataSourceAccumulator(sourceMapper, memberMapper))
                         .toList();
         }
     }
 
+    private static Query registerMappers(Query query, DataSourceMapper sourceMapper, DataSourceMapper memberMapper)
+    {
+        return query.registerRowMapper(DataSource.class, sourceMapper)
+                    .registerRowMapper(DataSource.class, memberMapper);
+    }
 }

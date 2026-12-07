@@ -21,15 +21,17 @@ import io.restassured.filter.log.LogDetail;
 import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.opendcs.annotations.algorithm.Algorithm;
 import org.opendcs.odcsapi.beans.ApiAlgorithm;
+
+import decodes.tsdb.algo.CopyAlgorithm;
 
 import java.util.List;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.hasItem;
-import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 
 final class AlgorithmResourcesIT extends BaseApiIT
 {
@@ -138,7 +140,7 @@ final class AlgorithmResourcesIT extends BaseApiIT
 	@Test
 	void catalogImportRoundTrip()
 	{
-		String copyAlgoExecClass = "decodes.tsdb.algo.CopyAlgorithm";
+		final String copyAlgoExecClass = AlgoDut.class.getName();
 
 		// 1. GET catalog — CopyAlgorithm should be available and not yet imported
 		given()
@@ -218,5 +220,143 @@ final class AlgorithmResourcesIT extends BaseApiIT
 				;
 			}
 		}
+	}
+
+	@Test
+	void catalogImportUnknownExecClassReturnsNotFound()
+	{
+		String bogusExecClass = "not.a.real.algo.ClassName";
+
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.contentType(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.body(List.of(bogusExecClass))
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.post("algorithmcatalog")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.NOT_FOUND.getStatusCode()))
+			.body("message", notNullValue())
+		;
+	}
+
+	@Test
+	void catalogImportAfterDeleteRoundTrip()
+	{
+		final String copyAlgoExecClass = AlgoDut.class.getName();
+
+		// Import CopyAlgorithm...
+		Long algorithmId = importAlgorithm(copyAlgoExecClass);
+
+		// ...delete it...
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.queryParam("algorithmid", algorithmId)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.delete("algorithm")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.NO_CONTENT.getStatusCode()))
+		;
+
+		// ...and confirm it is once again offered (and re-importable) via the catalog.
+		given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.get("algorithmcatalog")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.OK.getStatusCode()))
+			.body("findAll { it.execClass == '" + copyAlgoExecClass + "' }[0].alreadyImported", is(false))
+		;
+
+		Long reimportedId = importAlgorithm(copyAlgoExecClass);
+		try
+		{
+			given()
+				.log().ifValidationFails(LogDetail.ALL, true)
+				.accept(MediaType.APPLICATION_JSON)
+				.spec(authSpec)
+				.queryParam("algorithmid", reimportedId)
+			.when()
+				.redirects().follow(true)
+				.redirects().max(3)
+				.get("algorithm")
+			.then()
+				.log().ifValidationFails(LogDetail.ALL, true)
+			.assertThat()
+				.statusCode(is(Response.Status.OK.getStatusCode()))
+			;
+		}
+		finally
+		{
+			given()
+				.log().ifValidationFails(LogDetail.ALL, true)
+				.accept(MediaType.APPLICATION_JSON)
+				.spec(authSpec)
+				.queryParam("algorithmid", reimportedId)
+			.when()
+				.redirects().follow(true)
+				.redirects().max(3)
+				.delete("algorithm")
+			.then()
+				.log().ifValidationFails(LogDetail.ALL, true)
+			.assertThat()
+				.statusCode(is(Response.Status.NO_CONTENT.getStatusCode()))
+			;
+		}
+	}
+
+	private Long importAlgorithm(String execClass)
+	{
+		List<ApiAlgorithm> imported = given()
+			.log().ifValidationFails(LogDetail.ALL, true)
+			.accept(MediaType.APPLICATION_JSON)
+			.contentType(MediaType.APPLICATION_JSON)
+			.spec(authSpec)
+			.body(List.of(execClass))
+		.when()
+			.redirects().follow(true)
+			.redirects().max(3)
+			.post("algorithmcatalog")
+		.then()
+			.log().ifValidationFails(LogDetail.ALL, true)
+		.assertThat()
+			.statusCode(is(Response.Status.CREATED.getStatusCode()))
+			.body("execClass", hasItem(execClass))
+			.extract()
+			.body()
+			.jsonPath()
+			.getList(".", ApiAlgorithm.class)
+		;
+		return imported.get(0).getAlgorithmId();
+	}
+
+
+	/**
+	 * We need an algorithm to load and delete that won't be used by the algorithm/comp execution tests.
+	 * This also conviently verifies we can load algorithms from the runtime class path.
+	 * (The api is running in the test JVM - if that ever becomes no true this will need to be adjusted)
+	 * AlgoDut
+	 */
+	@Algorithm(name = "copyAlgoForTest", description = "dummy instance so we can be destructive.")
+	public static final class AlgoDut extends CopyAlgorithm
+	{
+
 	}
 }

@@ -826,6 +826,12 @@ Within this directory, you can create subdirectories named `Test1`, `Test2`, etc
     - Purpose: This file defines the setup for the computation and the tests that need to be run. It specifies the algorithm configuration and links the input, output, and expected output time series.  
     - Note: You can create the `comp.xml` file using the `compexport` command.
 
+4. **Test Directives**:  
+    - File: any file in the test directory ending in `.config`.  
+    - Purpose: Recognized directives configure how the test runs. Any other line, including `#` comments, is ignored.  
+    - `EnableOn: <engine>`: only run the test when the suite is executing against that engine, for example `EnableOn: CWMS-Oracle`. Without it the test runs on every engine.  
+    - `ExpectError: <text>`: the computation is expected to fail, and one of the messages in the failure's cause chain must contain `<text>`. Use this in place of an `expectedOutputs` file to assert that a computation refuses bad input rather than quietly producing numbers.
+
 By organizing the algorithm test resources in this structure, developers can easily manage algorithm tests.
 
 
@@ -941,23 +947,83 @@ at least some of the documentation.
 
 The following guidance *MUST* be observed:
 
-- DO NOT ALTER a released versioned migration file. For example `src/main/resource/db/opendcs-pg/schema/V6.8__opendcs.sql` is final
+- DO NOT ALTER a released versioned migration file. For example `schema/opendcs-schemas/src/main/resources/db/OpenDCS-Postgres/schema/V6.8__opendcs.sql` is final
 - For each implementation the structure should be as follows:
   
-  - `src/main/resource/db/<implementation>/callbacks` for the before/after migration handlers
-  - `src/main/resource/db/<implementation>/schema` for the actual versioned migrations
-  - `src/main/resource/db/<implementation>/triggers` for any triggers
+  - `src/main/resources/db/<implementation>/callbacks` for the before/after migration handlers
+  - `src/main/resources/db/<implementation>/schema` for the actual versioned migrations
+  - `src/main/resources/db/<implementation>/triggers` for any triggers
   - and so on. A given implementation may also provide baseline/bootstrap data
   - Java Migrations, if any, should followed the same structure but within the `src/main/java` folder.
-- Each new change should be add to a new migration file that includes the next version number (listed in `rcnum.txt`).
-  
-  - At the time of writing that would mean V7.0.12, the next would be V7.0.13
+- Each new change should be add to a new migration file that includes the next version number,
+  one past the highest already in that implementation's `schema` directory.
 
 - If we end up with a large number of migration and only looking at changes becomes confusing we can create a baseline migration
   that gathers up all previous changes.
 
 While the actual versioned migrations *MUST* stay the same, the other organization is not final; please open a pull-request
 if you think you have a superior organization for these data.
+
+
+
+Property tables and bindings
+----------------------------
+
+Property tables use ``prop_name`` and ``prop_value`` for the key and value;
+owner columns vary by table. Equipment properties follow this convention after
+migration V7.6 for OpenDCS-Postgres and OpenDCS-Oracle, or V7.8 for CWMS-Oracle.
+
+Database/Rest API Error handling
+================================
+
+As we start making more use of the new Database DAOs based on Jdbi3 and the Rest API we have standard
+mechanisms for organizing error handling. With Jdbi there is a `SqlExceptionHandler` concept. By default Jdbi 
+wraps any `SQLException` not explicitly declared in one of it's methods `throws` clauses in a `EnableToExecuteJdbiStatement`
+which is a runtime exception. Recent version have added the `SqlExceptionHandler` interface (https://jdbi.org/#_exception_handling)
+If any implementations are registered, and they throw an exception, that is what is seen by the application.
+
+For our DAOs if it makes sense to throw a specific exception from a DAO method do so. Otherwise favor
+writing additional mapping code in appropriate `SqlExceptionHandler` instances, mapping `SQLExceptions`
+to appropriate `OpenDcsDataRuntimeException`, most likely something derived from `OpenDcsDataConstraintException`.
+
+At this time only minimal mappings exist for these implementations, just enough to get the concept started.
+Add in additional mappings as required.
+
+For the REST API there is `AppExceptionMapper`, this allows the request handler code to focus on
+the "happy path" leaving error mapping details to a central location.
+
+In all cases, prefer direct exception handling be dealt with in these mappers. Unless there's really no way to avoid it,
+avoid special processing (beyond throwing a "standard" exception) where the error might happen.
+
+In addition to the limited scale of what the current implementation maps, there are likely some additional members
+to the exceptions that may be useful to properly reports. Don't be afraid to add them as needed.
+
+DataTransaction
+===============
+
+`DataTransaction` is the wrapper class for any interaction with a data source. It contains what it would need to correctly connect to some source. And, if possible
+handle situtations regarding data transactions.
+
+In the case of a pure JDBC connection the `::connection(Class<T extends AutoClosable> connectionType)` would only return a non-null value if `java.sql.Connection.class`
+was the input.
+
+In the current Implementations (OpenDCS and CWMS) Jdbi3 is used so a prepared `org.jdbiv.3.core.Handle` can also be retrieved.
+
+Except for requiring something that implements `AutoClosable` the DataTransaction interface makes no assumptions about what types of objects should be returned
+and it is up to implementations to provide appropriate options and use them.
+
+For example, future CWMS work will create a `CWMS-CDA` variant of the CWMS Implementation where Location (Site), Time Series, and Ratings are retrieved from the
+CWMS-Data-API while OpenDCS data is retrieved from an OpenDCS specific Relational Database. In this case the future `CwmsDataTransaction` implementation would need
+to supply an appropriate Http "Connection" that the `CWMS-CDA` DAOs can use to contact the API.
+
+
+To help with Transaction operations `DataTransaction` provides the usual commit and rollback handlers. With commit being called by default on close.
+To help with error handling two variants of `wrapErrors` are provided, one that allows returning a value and one that does not return a value. Should any error occur
+`::rollback` will be called and the original exception rethrown. If there are issues with the rollback itself, the Rollback exception is added as a suppressed exception to the 
+original exception.
+
+The `wrapErrors` call does not provide the transaction instance as a parameter, it can be wrapped into the callback directly. (NOTE: after typing this, we should probably change that
+but will handle in a follow up.)
 
 
 Using OpenDCS Jars in your project

@@ -16,6 +16,7 @@
 package decodes.cwms;
 
 import ilex.util.TextUtil;
+import ilex.var.IFlags;
 import ilex.var.NoConversionException;
 import ilex.var.TimedVariable;
 
@@ -36,7 +37,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.opendcs.database.ExceptionHelpers;
 import org.opendcs.database.OracleSqlExceptionHelper;
-import org.opendcs.utils.FailableResult;
+import org.opendcs.util.Result;
 import org.opendcs.utils.logging.MDCTimer;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
@@ -100,11 +101,11 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
     }
 
     @Override
-    public FailableResult<TimeSeriesIdentifier,TsdbException> findTimeSeriesIdentifier(DbKey key)
+    public Result<TimeSeriesIdentifier,TsdbException> findTimeSeriesIdentifier(DbKey key)
     {
         if (DbKey.isNull(key))
         {
-            return FailableResult.failure(new NoSuchObjectException("Request for TSID with null ts_code"));
+            return Result.failure(new NoSuchObjectException("Request for TSID with null ts_code"));
         }
 
         synchronized(cache)
@@ -113,7 +114,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
             if (ret != null)
             {
-                return FailableResult.success(ret);
+                return Result.success(ret);
             }
 
             String q = cwmsTsidQueryBase
@@ -140,29 +141,29 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 if (ret != null)
                 {
                     cache.put(ret);
-                    return FailableResult.success(ret);
+                    return Result.success(ret);
                 }
             }
             catch(Exception ex)
             {
-                return FailableResult.failure(new DbIoException("Error looking up TS Info for TS_CODE=" + key + ": ", ex));
+                return Result.failure(new DbIoException("Error looking up TS Info for TS_CODE=" + key + ": ", ex));
             }
         }
-        return FailableResult.failure(new NoSuchObjectException("No time-series with ts_code=" + key));
+        return Result.failure(new NoSuchObjectException("No time-series with ts_code=" + key));
     }
 
     @Override
     public TimeSeriesIdentifier getTimeSeriesIdentifier(DbKey key)
         throws DbIoException, NoSuchObjectException
     {
-        FailableResult<TimeSeriesIdentifier,TsdbException> ret = findTimeSeriesIdentifier(key);
+        Result<TimeSeriesIdentifier,TsdbException> ret = findTimeSeriesIdentifier(key);
         if (ret.isSuccess())
         {
-            return ret.getSuccess();
+            return ret.success();
         }
         else
         {
-            return ExceptionHelpers.throwDbIoNoSuchObject(ret.getFailure());
+            return ExceptionHelpers.throwDbIoNoSuchObject(ret.failure());
         }
 
     }
@@ -232,18 +233,17 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 ret.setDataType(dbdt);
             }
         }
-
         return ret;
     }
 
     @Override
-    public FailableResult<TimeSeriesIdentifier,TsdbException> findTimeSeriesIdentifier(String uniqueString)
+    public Result<TimeSeriesIdentifier,TsdbException> findTimeSeriesIdentifier(String uniqueString)
     {
         return findTimeSeriesIdentifier(uniqueString, false);
     }
 
     @Override
-    public FailableResult<TimeSeriesIdentifier,TsdbException> findTimeSeriesIdentifier(String uniqueString, boolean ignoreCacheTime)
+    public Result<TimeSeriesIdentifier,TsdbException> findTimeSeriesIdentifier(String uniqueString, boolean ignoreCacheTime)
     {
 
         int paren = uniqueString.lastIndexOf('(');
@@ -270,27 +270,27 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             {
                 ret.setDisplayName(displayName);
             }
-            return FailableResult.success(ret);
+            return Result.success(ret);
         }
         else if (ret == null && !ignoreCacheTime && lastCacheReloadWithin(1, TimeUnit.HOURS))
         {
-            return FailableResult.failure(new NoSuchObjectException("No TimeSeries in fresh cache."));
+            return Result.failure(new NoSuchObjectException("No TimeSeries in fresh cache."));
         }
 
         DbKey ts_code = ts_id2ts_code(uniqueString);
         if (ts_code == Constants.undefinedId)
         {
-            return FailableResult.failure(
+            return Result.failure(
                 new NoSuchObjectException("No timeseries with name '"+uniqueString+"' is defined in this database.")
             );
         }
 
-        FailableResult<TimeSeriesIdentifier,TsdbException> tmp = findTimeSeriesIdentifier(ts_code);
+        Result<TimeSeriesIdentifier,TsdbException> tmp = findTimeSeriesIdentifier(ts_code);
         if (tmp.isSuccess())
         {
             if (displayName != null)
             {
-                tmp.getSuccess().setDisplayName(displayName);
+                tmp.success().setDisplayName(displayName);
             }
         }
         return tmp;
@@ -407,7 +407,8 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             q.append(" AND DATE_TIME " + upper_check + " ?");
             parameters.add(until);
         }
-        q.append(" AND VALUE IS NOT INFINITE");
+        // do not exclude by infinity, irregular time series especially the presense of a row
+        // has meaning even if the value is missing. Thus we want *all* rows returned.
         try
         {
             int numAdded[] = new int[1];
@@ -441,17 +442,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
                 if (tv != null)
                 {
-                    if (unitConverter != null)
-                    {
-                        try
-                        {
-                            tv.setValue(unitConverter.convert(tv.getDoubleValue()));
-                        }
-                        catch (Exception ex)
-                        {
-                            log.warn("unable to fillTimeSeries: ", ex);
-                        }
-                    }
+                    trySetValue(unitConverter, tv);
                     cts.addSample(tv);
                     numAdded[0]++;
                 }
@@ -500,8 +491,9 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             end++;
             if (end - start >= datesPerQuery || end == size)
             {
-                sb.append(")");
-                sb.append(" AND VALUE IS NOT INFINITE");
+                sb.append(") ");
+                // do not exclude by infinity, irregular time series especially the presense of a row
+                // has meaning even if the value is missing. Thus we all *all* rows returned.
                 String q = qbase + sb.toString();
                 sb.setLength(0);
                 start = end;
@@ -537,17 +529,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                                 return;
                             }
 
-                            if (unitConverter != null)
-                            {
-                                try
-                                {
-                                    tv.setValue(unitConverter.convert(tv.getDoubleValue()));
-                                }
-                                catch (Exception ex)
-                                {
-                                    log.warn("unable to set value.", ex);
-                                }
-                            }
+                            trySetValue(unitConverter, tv);
                             cts.addSample(tv);
                             numAdded[0]++;
                         }
@@ -592,8 +574,8 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
              +       " and date_time < ?"
             +         " AND VALUE IS NOT NULL "
             +         " AND BITAND(QUALITY_CODE, ?) = 0 "
-            +    ")"
-            + " AND VALUE IS NOT INFINITE";
+            +    ") "
+            + " AND VALUE IS NOT INFINITE"; // infinite/missing check is here as the logic is "last actual value"
 
         ArrayList<Object> parameters = new ArrayList<>();
         parameters.add(cts.getSDI());
@@ -651,11 +633,11 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             + " and DATE_TIME = "
             +   "(select min(date_time) from CWMS_V_TSV "
             +       "where TS_CODE = ?"
-             +       " and date_time > ?"
+            +       " and date_time > ?"
             +         " AND VALUE IS NOT NULL "
             +         " AND BITAND(QUALITY_CODE, ?) = 0 "
-            +    ")"
-            + " AND VALUE IS NOT INFINITE";
+            +    ") "
+            + " AND VALUE IS NOT INFINITE"; // infinite/missing check is here as the logic is "last actual value"
         ArrayList<Object> parameters = new ArrayList<>();
         parameters.add(cts.getSDI());
         parameters.add(cts.getSDI());
@@ -1032,9 +1014,31 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         }
     }
 
+    private void trySetValue(UnitConverter unitConverter, TimedVariable sample)
+    {
+        if (unitConverter != null && !isMissing(sample))
+        {
+            try
+            {
+                sample.setValue(unitConverter.convert(sample.getDoubleValue()));
+            }
+            catch (Exception ex)
+            {
+                log.warn("Unable to convert time series sample.", ex);
+            }
+        }
+    }
+
+    private static boolean isMissing(TimedVariable sample)
+    {
+        return (sample.getFlags() & IFlags.IS_MISSING) != 0;
+    }
+
     /**
      * Pass ResultSet containing DATE_TIME, VALUE, QUALITY_CODE.
-     * @return TimedVariable or null if this value flagged as missing.
+     * NOTE: *always* returns a timed variable. Including if value null or flag is marked missing.
+     * CWMS May embedded additional information in flags that may determine additional behavior for an algorithm
+     * receiving a missing value.
      */
     private TimedVariable rs2TimedVariable(ResultSet rs)
         throws SQLException
@@ -1042,16 +1046,15 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         Date timeStamp = db.getFullDate(rs, 1);
         double value = rs.getDouble(2);
 
-        // Check for missing, deleted, or rejected data
-        if (rs.wasNull())
-        {
-            return null;
-        }
+        boolean missingValue = rs.wasNull() || Double.isInfinite(value);
         long lf = rs.getLong(3);
-        int f =    CwmsFlags.cwmsQuality2flag(lf);
-        if ((f & CwmsFlags.VALIDITY_MISSING) != 0)
+        int f = CwmsFlags.cwmsQuality2flag(lf);
+        // It's not common sometimes we flag values as missing but leave the value.
+        // So here we only set the value or otherwise manipulate it if it never existed.
+        // additionally the CwmsFlags will set the appropriate missing if required.
+        if (missingValue)
         {
-            return null;
+            value = Double.NEGATIVE_INFINITY;
         }
 
         TimedVariable tv = new TimedVariable(value);
@@ -1320,24 +1323,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
     {
         DataCollection dataCollection = new DataCollection();
 
-        String failTimeClause =
-                    DecodesSettings.instance().retryFailedComputations
-                    ? " and (a.FAIL_TIME is null OR SYSDATE - a.FAIL_TIME >= 1/24)"
-                    : "";
-
-        String debounceClause = "";
-        if (tasklistDebounceSeconds > 0)
-            debounceClause = " and a.DATE_TIME_LOADED <= SYSDATE - ?/86400";
-
-        getTaskListStmtQuery =
-            "select a.RECORD_NUM, a.SITE_DATATYPE_ID, a.VALUE, a.START_DATE_TIME, "
-            + "a.DELETE_FLAG, a.UNIT_ID, a.VERSION_DATE, a.QUALITY_CODE, a.MODEL_RUN_ID "
-            + "from CP_COMP_TASKLIST a "
-            + "where a.LOADING_APPLICATION_ID = ?"
-            + " and ROWNUM < " + maxTake
-            + failTimeClause
-            + debounceClause
-            + " ORDER BY a.site_datatype_id, a.start_date_time";
+        getTaskListStmtQuery = buildTaskListQuery(maxTake, tasklistDebounceSeconds);
 
         try (Connection conn = getConnection();
              PreparedStatement getTaskListStmt = conn.prepareStatement(getTaskListStmtQuery);
@@ -1347,94 +1333,12 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             if (tasklistDebounceSeconds > 0)
                 getTaskListStmt.setInt(2, tasklistDebounceSeconds);
 
-            ArrayList<TasklistRec> tasklistRecs = new ArrayList<TasklistRec>();
-            ArrayList<Integer> badRecs = new ArrayList<Integer>();
             log.trace("Executing '{}' with appId={}", getTaskListStmtQuery, applicationId);
             try (ResultSet rs = getTaskListStmt.executeQuery())
             {
-                Date lastTimestamp = null;
-                while (rs.next())
-                {
-                    // Extract the info needed from the result set row.
-                    Date timeStamp = new Date(rs.getDate(4).getTime());
-                    boolean exceedsMaxTimeGap = exceedsMaxTimeGap(lastTimestamp, timeStamp);
-                    if(exceedsMaxTimeGap)
-                    {
-                        break;
-                    }
-                    lastTimestamp = timeStamp;
-                    int recordNum = rs.getInt(1);
-                    DbKey sdi = DbKey.createDbKey(rs, 2);
-                    double value = rs.getDouble(3);
-                    boolean valueWasNull = rs.wasNull();
-                    String df = rs.getString(5);
-                    char c = df.toLowerCase().charAt(0);
-                    boolean deleted = false;
-                    if (c == 'u')
-                    {
-                        // msg handler will send this when he gets
-                        // TsCodeChanged. It tells me to update my cache.
-                        DbObjectCache<TimeSeriesIdentifier> cache = getCache();
-                        synchronized(cache)
-                        {
-                            TimeSeriesIdentifier tsid = cache.getByKey(sdi);
-                            if (tsid != null)
-                            {
-                                DbKey newCode = DbKey.createDbKey(rs, 9);
-                                cache.remove(sdi);
-                                tsid.setKey(newCode);
-                                cache.put(tsid);
-                                continue;
-                            }
-                        }
-                    }
-                    else
-                    {
-                        deleted = TextUtil.str2boolean(df);
-                    }
-
-                    String unitsAbbr = rs.getString(6);
-                    Date versionDate = db.getFullDate(rs, 7);
-                    BigDecimal qc = rs.getBigDecimal(8);
-                    long qualityCode = qc == null ? 0 : qc.longValue();
-
-                    TasklistRec rec = new TasklistRec(recordNum, sdi, value,
-                        valueWasNull, timeStamp, deleted,
-                        unitsAbbr, versionDate, qualityCode);
-                    tasklistRecs.add(rec);
-                }
-
-                RecordRangeHandle rrhandle = new RecordRangeHandle(applicationId);
-
-                // Process the real-time records collected above.
-                for(TasklistRec rec : tasklistRecs)
-                {
-                    processTasklistEntry(rec, dataCollection, rrhandle, badRecs, applicationId);
-                }
-
-                dataCollection.setTasklistHandle(rrhandle);
-
-                // Delete the bad tasklist recs, 250 at a time.
-                if (badRecs.size() > 0)
-                {
-                    log.warn("getNewDataSince deleting {} bad tasklist records.", + badRecs.size());
-                    doModifyBatch("delete from cp_comp_tasklist where record_num = ?",
-                                  (v) -> new Object[] {v},
-                                  badRecs, 250);
-                    badRecs.clear();
-                }
-
-                // Show each tasklist entry in the log if we're at debug level 3
-                if (log.isTraceEnabled())
-                {
-                    List<CTimeSeries> allTs = dataCollection.getAllTimeSeries();
-                    log.trace("getNewData, returning {} TimeSeries.", allTs.size());
-                    for(CTimeSeries ts : allTs)
-                    {
-                        log.trace("ts '{}' {} values.", ts.getTimeSeriesIdentifier().getUniqueString(), ts.size());
-                    }
-                }
-
+                List<TasklistRec> tasklistRecs = readTasklistRecs(rs);
+                collectTasklistRecs(tasklistRecs, dataCollection, applicationId);
+                logReturnedTimeSeries(dataCollection);
                 return dataCollection;
             }
         }
@@ -1444,6 +1348,153 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                .setCause(ex)
                .log("Error reading new data.");
             throw new DbIoException("Error reading new data: " + ex.getLocalizedMessage(), ex);
+        }
+    }
+
+    /**
+     * Builds the CP_COMP_TASKLIST query for {@link #getNewData(DbKey, int, int)}. The loading
+     * application id is always bind parameter 1; the debounce seconds, when enabled, are bind
+     * parameter 2.
+     */
+    private String buildTaskListQuery(int maxTake, int tasklistDebounceSeconds)
+    {
+        String failTimeClause =
+                    DecodesSettings.instance().retryFailedComputations
+                    ? " and (a.FAIL_TIME is null OR SYSDATE - a.FAIL_TIME >= 1/24)"
+                    : "";
+
+        String debounceClause = "";
+        if (tasklistDebounceSeconds > 0)
+            debounceClause = " and a.DATE_TIME_LOADED <= SYSDATE - ?/86400";
+
+        return
+            "select a.RECORD_NUM, a.SITE_DATATYPE_ID, a.VALUE, a.START_DATE_TIME, "
+            + "a.DELETE_FLAG, a.UNIT_ID, a.VERSION_DATE, a.QUALITY_CODE, a.MODEL_RUN_ID "
+            + "from CP_COMP_TASKLIST a "
+            + "where a.LOADING_APPLICATION_ID = ?"
+            + " and ROWNUM < " + maxTake
+            + failTimeClause
+            + debounceClause
+            + " ORDER BY a.site_datatype_id, a.start_date_time";
+    }
+
+    /**
+     * Reads tasklist rows until the result set is exhausted or a row is more than
+     * {@code cp_cwmstsdb_getNewData_max_timegap_days} beyond the previous one.
+     *
+     * <p>Rows flagged 'U' are TsCodeChanged notifications rather than data: they update the tsid
+     * cache in place and are not returned.</p>
+     */
+    private List<TasklistRec> readTasklistRecs(ResultSet rs) throws SQLException
+    {
+        List<TasklistRec> tasklistRecs = new ArrayList<>();
+        Date lastTimestamp = null;
+        while (rs.next())
+        {
+            // Extract the info needed from the result set row.
+            Date timeStamp = new Date(rs.getDate(4).getTime());
+            boolean exceedsMaxTimeGap = exceedsMaxTimeGap(lastTimestamp, timeStamp);
+            if(exceedsMaxTimeGap)
+            {
+                break;
+            }
+            lastTimestamp = timeStamp;
+            int recordNum = rs.getInt(1);
+            DbKey sdi = DbKey.createDbKey(rs, 2);
+            double value = rs.getDouble(3);
+            boolean valueWasNull = rs.wasNull();
+            String df = rs.getString(5);
+            char c = df.toLowerCase().charAt(0);
+            boolean deleted = false;
+            if (c == 'u')
+            {
+                if (applyTsCodeChange(rs, sdi))
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                deleted = TextUtil.str2boolean(df);
+            }
+
+            String unitsAbbr = rs.getString(6);
+            Date versionDate = db.getFullDate(rs, 7);
+            BigDecimal qc = rs.getBigDecimal(8);
+            long qualityCode = qc == null ? 0 : qc.longValue();
+
+            TasklistRec rec = new TasklistRec(recordNum, sdi, value,
+                valueWasNull, timeStamp, deleted,
+                unitsAbbr, versionDate, qualityCode);
+            tasklistRecs.add(rec);
+        }
+        return tasklistRecs;
+    }
+
+    /**
+     * Re-keys the cached tsid for {@code sdi} to the new ts code carried in column 9. The msg
+     * handler writes these rows when it gets TsCodeChanged; they tell us to update our cache.
+     *
+     * @return true if the cache held the old key and the row was consumed, false if the tsid was
+     *         not cached and the row should be treated as ordinary data.
+     */
+    private boolean applyTsCodeChange(ResultSet rs, DbKey sdi) throws SQLException
+    {
+        DbObjectCache<TimeSeriesIdentifier> cache = getCache();
+        synchronized(cache)
+        {
+            TimeSeriesIdentifier tsid = cache.getByKey(sdi);
+            if (tsid == null)
+            {
+                return false;
+            }
+            DbKey newCode = DbKey.createDbKey(rs, 9);
+            cache.remove(sdi);
+            tsid.setKey(newCode);
+            cache.put(tsid);
+            return true;
+        }
+    }
+
+    /**
+     * Folds the real-time records into {@code dataCollection} and purges any tasklist rows that
+     * could not be resolved to a time series.
+     */
+    private void collectTasklistRecs(List<TasklistRec> tasklistRecs, DataCollection dataCollection,
+        DbKey applicationId) throws DbIoException, SQLException
+    {
+        RecordRangeHandle rrhandle = new RecordRangeHandle(applicationId);
+        ArrayList<Integer> badRecs = new ArrayList<>();
+
+        for(TasklistRec rec : tasklistRecs)
+        {
+            processTasklistEntry(rec, dataCollection, rrhandle, badRecs, applicationId);
+        }
+
+        dataCollection.setTasklistHandle(rrhandle);
+
+        // Delete the bad tasklist recs, 250 at a time.
+        if (!badRecs.isEmpty())
+        {
+            log.warn("getNewDataSince deleting {} bad tasklist records.", badRecs.size());
+            doModifyBatch("delete from cp_comp_tasklist where record_num = ?",
+                          (v) -> new Object[] {v},
+                          badRecs, 250);
+            badRecs.clear();
+        }
+    }
+
+    /** Shows each tasklist entry in the log if we're at debug level 3. */
+    private void logReturnedTimeSeries(DataCollection dataCollection)
+    {
+        if (log.isTraceEnabled())
+        {
+            List<CTimeSeries> allTs = dataCollection.getAllTimeSeries();
+            log.trace("getNewData, returning {} TimeSeries.", allTs.size());
+            for(CTimeSeries ts : allTs)
+            {
+                log.trace("ts '{}' {} values.", ts.getTimeSeriesIdentifier().getUniqueString(), ts.size());
+            }
         }
     }
 
@@ -1600,14 +1651,14 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
     @Override
     public TimeSeriesIdentifier getTimeSeriesIdentifier(String uniqueString) throws DbIoException, NoSuchObjectException {
-        FailableResult<TimeSeriesIdentifier,TsdbException> ts = findTimeSeriesIdentifier(uniqueString);
+        Result<TimeSeriesIdentifier,TsdbException> ts = findTimeSeriesIdentifier(uniqueString);
         if (ts.isSuccess())
         {
-            return ts.getSuccess();
+            return ts.success();
         }
         else
         {
-            return ExceptionHelpers.throwDbIoNoSuchObject(ts.getFailure());
+            return ExceptionHelpers.throwDbIoNoSuchObject(ts.failure());
         }
     }
 }

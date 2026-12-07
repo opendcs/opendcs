@@ -173,7 +173,7 @@ public class DecodesSettings implements PropertiesOwner, OpenDcsSettings
     /** Name of summary log file for decoding wizard. */
     public String decwizSummaryLog = "$HOME/summary.log";
 
-    /** Provide default designator ( <device-id>-<seqno> for new platforms ) */
+    /** Provide default designator ( {@code <device-id>-<seqno>} for new platforms ) */
     public boolean setPlatformDesignatorName=false;
 
     /** @deprecated Set to true if the 1st line of site description contains long name. */
@@ -357,6 +357,8 @@ public class DecodesSettings implements PropertiesOwner, OpenDcsSettings
     public String snotelSpecFile = null;
 
     public boolean showHistoricalVersions = false;
+
+    private boolean showVersionIfAuthenticated = true;
 
     private static PropertySpec propSpecs[] =
     {
@@ -607,6 +609,8 @@ public class DecodesSettings implements PropertiesOwner, OpenDcsSettings
             "Name of file containing SNOTEL decoding specs for the SnotelOutputFormatter"),
         new PropertySpec("showHistoricalVersions", PropertySpec.BOOLEAN,
             "(default=false) If TRUE, show historical platform versions (deprecated feature)"),
+        new PropertySpec("showVersionIfAuthenticated", PropertySpec.BOOLEAN,
+            "(default=true) if false the web api will return the current code version to any user.")
     };
 
     /**
@@ -843,5 +847,14 @@ public class DecodesSettings implements PropertiesOwner, OpenDcsSettings
         DecodesSettings newSettings = new DecodesSettings();
         newSettings.loadFromProperties(props);
         return newSettings;
+    }
+
+    /**
+     *
+     * @return
+     */
+    public boolean getShowVersionIfAuthenticated()
+    {
+        return this.showVersionIfAuthenticated;
     }
 }

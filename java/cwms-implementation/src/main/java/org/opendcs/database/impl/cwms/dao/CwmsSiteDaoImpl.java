@@ -1,3 +1,17 @@
+/*
+ *  Copyright 2026 OpenDCS Consortium and its Contributors
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License")
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *       http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
 package org.opendcs.database.impl.cwms.dao;
 
 import static org.opendcs.utils.sql.SqlQueries.addLimitOffset;
@@ -23,6 +37,7 @@ import org.opendcs.database.model.mappers.sites.OpenDcsSiteReducer;
 import org.opendcs.model.cwms.CwmsSite;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.opendcs.utils.sql.GenericColumns;
+import org.opendcs.utils.sql.PropertyBindings;
 import org.opendcs.utils.sql.SqlErrorMessages;
 import org.opendcs.utils.sql.SqlKeywords;
 import org.opendcs.utils.sql.SqlQueries;
@@ -99,10 +114,10 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
     @Override
     public Optional<Site> getById(DataTransaction tx, DbKey id) throws OpenDcsDataException
     {
-    if (id == null)
-    {
-      return Optional.empty();
-    }
+        if (DbKey.isNull(id))
+        {
+            return Optional.empty();
+        }
         var handle = tx.connection(Handle.class)
                        .orElseThrow(() -> new OpenDcsDataException(SqlErrorMessages.NO_JDBI_HANDLE));
         var ctx = tx.getContext();
@@ -119,7 +134,7 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
                  .bind(GenericColumns.ID.column(), id);
 
             return query.registerRowMapper(OpenDcsSiteMapper.withPrefix("s"))
-                        .registerRowMapper(PropertiesMapper.withPrefix("p", true))
+                        .registerRowMapper(PropertiesMapper.withPrefix("p"))
                         .registerRowMapper(OpenDcsSiteNameMapper.withPrefix("sn"))
                         .registerColumnMapper(Date.class, (r, columnNumber, stmtCtx) -> new Date())
                         .reduceRows(new OpenDcsSiteReducer("s"))
@@ -193,7 +208,6 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
         var ctx = tx.getContext();
         var settings = ctx.getSettings(DecodesSettings.class)
                           .orElseThrow(() -> new OpenDcsDataException("No DecodesSettings are available?"));
-        final var officeId = settings.CwmsOfficeId;
         if (!settings.writeCwmsLocations)
         {
             throw new OpenDcsDataException("The Current profile does not allow writing CWMS locations.");
@@ -241,9 +255,10 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
                 """;
 
          try (var store = handle.createCall(storeSql);
-            var getCode = handle.createQuery("select cwms_loc.get_location_code(:cwmsofficeid, :name) id from dual");
+            // office is not bound so that what ever session office is currently setup is used.
+            var getCode = handle.createQuery("select cwms_loc.get_location_code(p_db_office_id => null, p_location_id => :name) id from dual");
             var deleteProps = handle.createUpdate(DELETE_PROPS);
-            var insertProps = handle.prepareBatch("insert into site_property(site_id, prop_name, prop_value) values (:id, :name, :value)");
+            var insertProps = handle.prepareBatch("insert into site_property(site_id, prop_name, prop_value) values (:id, :prop_name, :prop_value)");
             var deleteNames = handle.createUpdate(DELETE_NAMES);
             var insertNames = handle.prepareBatch("insert into sitename(siteid, nametype, sitename, dbnum, agency_cd) values (:id, :nametype, :sitename, :dbnum, :agency_code)")
             )
@@ -253,13 +268,18 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
             if (existing.isPresent())
             {
                 // If there's an existing app with this name, we'll just assume the provided id, if any, was in error
+                // We'll also assume that any null values should remain what is in the database
                 ignoreNulls = 'T';
                 log.trace("""
                     Updating an existing site. For Cwms Site update ignore nulls will be set to true,
                     Generally CWMS doesn't want values removed, just updated.
                     """);
             }
-            var country = site.country == null ? "US" : site.country.trim();
+            // CWMS expects to see the two-letter country code, but we have USA already encoded
+            // in several dozen test files. Probably worth fixing long term, but seems out side
+            // the scope of the changes that are requiring this. (simple update to which CWMS Database schema we
+            // test against.)
+            var country = (site.country == null || "USA".equals(site.country)) ? "US" : site.country.trim();
 
             store.registerArgument(new NullableDoubleArgumentFactory())
                  .bind(GenericColumns.NAME.column(), cwmsName.getNameValue())
@@ -283,8 +303,7 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
                  .bind(CwmsSite.BOUNDING_OFFICE, site.getProperty(CwmsSite.BOUNDING_OFFICE))
                  .invoke();
 
-            final var idOut = getCode.bind(CwmsConstants.CWMS_OFFICE_ID, officeId)
-                                     .bind(GenericColumns.NAME.column(), cwmsName.getNameValue())
+            final var idOut = getCode.bind(GenericColumns.NAME.column(), cwmsName.getNameValue())
                                      .mapTo(DbKey.class)
                                      .findOne()
                                      .orElseThrow(() -> new OpenDcsDataException("Unable to retrieve location code for the CWMS Location we just saved."))
@@ -307,21 +326,10 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
             });
             insertNames.execute();
 
-            site.getProperties().forEach((k,v) ->
-            {
-                if (CwmsSite.CWMS_SITE_PROPERTIES.contains(k))
-                {
-                    return;
-                }
-                insertProps.bind(GenericColumns.ID.column(), idOut);
-                insertProps.bind(GenericColumns.NAME.column(), k.toString());
-                var toSave = v != null ? v.toString() : "";
-                insertProps.bind("value", toSave);
-                insertProps.add();
-            });
+            PropertyBindings.addProperties(insertProps, GenericColumns.ID.column(), idOut,
+                                           site.getProperties(), key -> !CwmsSite.CWMS_SITE_PROPERTIES.contains(key));
             insertProps.execute();
 
-            // we don't directly get the ID so we'll just look up by the well defined CWMS name instead.
             return getById(tx, idOut).orElseThrow(() -> new OpenDcsDataException("Unable to retrieve site we just saved."));
         }
     }
@@ -378,7 +386,7 @@ public final class CwmsSiteDaoImpl extends OpenDcsSiteDaoImpl
             }
 
             return query.registerRowMapper(OpenDcsSiteMapper.withPrefix("s"))
-                        .registerRowMapper(PropertiesMapper.withPrefix("p", true))
+                        .registerRowMapper(PropertiesMapper.withPrefix("p"))
                         .registerRowMapper(OpenDcsSiteNameMapper.withPrefix("sn"))
                         .registerColumnMapper(Date.class, (r, columnNumber, stmtCtx) -> new Date())
                         .reduceRows(new OpenDcsSiteReducer("s"))

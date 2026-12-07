@@ -1,3 +1,10 @@
+buildscript {
+    dependencies {
+        // Align OpenAPI generator's Jackson dependencies with the application BOM.
+        classpath(platform(libs.com.faster.xml.jackson.bom))
+    }
+}
+
 plugins {
     id 'opendcs.deps-conventions'
     id 'opendcs.java-conventions'
@@ -5,7 +12,7 @@ plugins {
     id 'opendcs.sonar-conventions'
     id 'opendcs.version-conventions'
     id 'java-library'
-    id "org.openapi.generator" version "7.24.0"
+    id "org.openapi.generator" version "7.25.0"
 }
 
 configurations {

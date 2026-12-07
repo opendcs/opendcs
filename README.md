@@ -123,31 +123,55 @@ gradlew runApp -Popendcs.app=rs -Popendcs.profile="%appdata%\.opendcs\xml.profil
 
 # General Development
 
+## GitHub Codespaces and development containers
+
+The repository includes a development container that can be opened directly in
+[GitHub Codespaces](https://codespaces.new/opendcs/opendcs) or with the VS Code
+Dev Containers extension. It provides Java 21, Node.js 22, Python 3.8, Docker,
+the browser dependencies used by the web tests, and a lightweight desktop for
+running the Swing applications.
+
+The first container creation installs the web dependencies and Playwright's
+Chromium and Firefox browsers. After it finishes, verify the environment with:
+
+```sh
+./gradlew assemble testClasses
+```
+
+Docker runs inside the development container, so the PostgreSQL integration
+tests and the services in `docker-compose.yaml` work without additional host
+setup. Open the forwarded `OpenDCS desktop` port to interact with Swing
+applications; the REST API, web UI, Storybook, Keycloak, pgAdmin, PostgreSQL,
+and Java debugger ports are also labeled in the Ports panel.
+
 To verify everything can work on your system run the following:
 
 ```
 # General tests
-./gradlew test
 
-# NOTE: this will flash a few interfaces onto your display, let the task finish or the tests get stuck. 
-# However, you can just run through the GUIs to finish the tests. Though be aware if you don't follow the 
-# programmed script the task may return failure.
-
-a report of tests is stored here: opendcs/java/opendcs/build/reports/tests/test
-
-# Test the GUI (NOTE: leave your hands off the keyboard and mouse or the runner gets confused.)
 ./gradlew test -Pno.docs=true
 
-# Tests of a "live" system.
-./gradlew :testing:opendcs-tests:test -Pno.docs=true -Popendcs.test.engine=OpenDCS-XML
-# and if you have docker
-./gradlew :testing:opendcs-tests:test -Pno.docs=true -Popendcs.test.engine=OpenDCS-Postgres
-# CWMS-Oracle (more memory hungry)
-./gradlew :testing:opendcs-tests:test -Pno.docs=true -Popendcs.test.engine=CWMS-Oracle
+# Those are the unit tests, including the LRGS tests and the web UI storybook tests. The
+# storybook tests need Playwright browsers, which Gradle does not install for you:
+#     cd javascript/opendcs-web-ui-react && npx playwright install
+# Until those are installed, skip them with:
+./gradlew test -x :opendcs-web-ui-react:testStorybook
 
-#To test the LRGS
-gradlew testing:lrgs:test -Pno.docs=true
+# Just the LRGS tests
+
+./gradlew :testing:lrgs:test -Pno.docs=true
+
+# Tests of a "live" system, one engine at a time. OpenDCS-XML needs no external database, the
+# others need docker, and CWMS-Oracle is the most memory hungry.
+./gradlew :testing:opendcs-tests:testOpenDCSXML
+./gradlew :testing:opendcs-tests:testOpenDCSPostgres
+./gradlew :testing:opendcs-tests:testOpenDCSOracle
+./gradlew :testing:opendcs-tests:testCWMSOracle
 ```
+
+Add `-Pno.docs=true` to any of these to skip building the documentation, which otherwise comes in
+as a dependency of the install distribution. Reports land under
+`<project>/build/reports/tests/test`, for example `java/opendcs/build/reports/tests/test`.
 
 This will run all of the various tests and let you know you have everything setup such that you can start development.
 
@@ -156,14 +180,15 @@ For all test tasks you can add `--debug-jvm` and the JVMs started will wait for 
 To run a specific test only use:
 
 ```
-./gradlew <test target> --tests # See [gradle documentation ](https://docs.gradle.org/current/userguide/java_testing.html#simple_name_pattern) for more detail
+./gradlew <test target> --tests <pattern> # See [gradle documentation ](https://docs.gradle.org/current/userguide/java_testing.html#simple_name_pattern) for more detail
 
 example with debugging:
 
-gradlew clean :testing:opendcs-tests:test -Pno.docs=true  -Popendcs.test.engine=OpenDCS-XML  --tests org.opendcs.regression_tests.ImportXmlNetworkListTestIT --debug-jvm
-
-
+./gradlew :opendcs:test -Pno.docs=true --tests decodes.xml.XmlDatabaseTest --debug-jvm
 ```
+
+Note that `--tests` only filters the test tasks named on the command line. Any test task pulled in as a dependency still runs in full — for
+ example `:testing:opendcs-tests:testOpenDCSXML` chains `:opendcs:test` unless the `CI` environment variable is set.
 
 It is possible a file glob will work in the tests parameter above but we have not tested this.
 
@@ -238,3 +263,39 @@ If you are on a platform with Docker, or establish the appropriate database conf
 ```
 
 The default user name and password are `test_user` and `test_password`
+
+Useful `-P` options for `runApi`:
+- `-Popendcs.test.integration.db=CWMS-Oracle` - run against a CWMS Oracle database instead of the default OpenDCS-Postgres.
+- `-Popendcs.runApi.userOffices=SPK,SPD` - grant the test user roles in multiple offices so the UI's Change Organization menu has entries to switch between (requires CWMS-Oracle, which is the only implementation with organizations). Office codes must exist in the database; the CWMS test container ships `SPK`, `SPD`, `SWT`, `HQ` and other NWS office codes.
+- `-Popendcs.runApi.seedData=<dir>` - load extra data from `<dir>/decodes/*.xml` and `<dir>/comps/*.xml` on top of the baseline database.
+
+When running with organizations (CWMS-Oracle), select the office to sign in with on the login page (or leave the
+default and switch later via the Change Organization menu in the top bar). Credentials are sent against the blank
+organization - the selected office is applied to the session after authentication, and is reset if the user is not
+authorized there.
+
+Example two-office run:
+
+```
+./gradlew :testing:opendcs-tests:runApi \
+  -Popendcs.test.integration.db=CWMS-Oracle \
+  -Popendcs.runApi.userOffices=SPK,SPD
+# Startup log confirms: "Granting API roles to the test user in organizations: [SPK, SPD]"
+```
+
+
+# Financial Information
+
+For additional details, including dollar amounts, see: https://opencollective.com/opendcs
+
+## Per supporter Level
+
+[![Backer](https://opencollective.com/opendcs/tiers/backers/badge.svg?label=backer&color=brightgreen)](https://opencollective.com/opendcs/tiers/backers/badge.svg?label=backer&color=brightgreen)
+[![Backer+](https://opencollective.com/opendcs/tiers/backer/badge.svg?label=Backer%2B&color=brightgreen)](https://opencollective.com/opendcs/tiers/backer/badge.svg?label=Backer%2B&color=brightgreen)
+[![Sponsors](https://opencollective.com/opendcs/tiers/sponsors/badge.svg?label=sponsor&color=brightgreen)](https://opencollective.com/opendcs/tiers/sponsors/badge.svg?label=sponsor&color=brightgreen)
+
+## Total
+
+[![Total Contributions](https://opencollective.com/opendcs/tiers/badge.svg)](https://opencollective.com/opendcs/tiers/badge.svg)
+
+[![Contributors](https://opencollective.com/opendcs/tiers/backer.svg?avatarHeight=36&button=false)](https://opencollective.com/opendcs/tiers/backer.svg?avatarHeight=36&button=false)

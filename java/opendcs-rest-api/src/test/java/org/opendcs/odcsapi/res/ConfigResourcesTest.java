@@ -13,6 +13,7 @@ import decodes.db.ConfigSensor;
 import decodes.db.Constants;
 import decodes.db.DataType;
 import decodes.db.DecodesScript;
+import decodes.db.EquipmentModel;
 import decodes.db.FormatStatement;
 import decodes.db.PlatformConfig;
 import decodes.db.ScriptSensor;
@@ -22,7 +23,6 @@ import decodes.xml.DecodesScriptParser;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.opendcs.database.dai.DataTypeDao;
 import org.opendcs.odcsapi.beans.ApiConfigRef;
@@ -32,12 +32,15 @@ import org.opendcs.odcsapi.beans.ApiConfigSensor;
 import org.opendcs.odcsapi.beans.ApiPlatformConfig;
 import org.opendcs.odcsapi.beans.ApiScriptFormatStatement;
 import org.opendcs.odcsapi.beans.ApiUnitConverter;
+import org.opendcs.odcsapi.errorhandling.WebAppException;
 import org.slf4j.Logger;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.when;
 import static org.opendcs.odcsapi.res.ConfigResources.coefficientMap;
 import static org.opendcs.odcsapi.res.ConfigResources.map;
 import static org.opendcs.odcsapi.res.ConfigResources.mapRef;
@@ -75,6 +78,8 @@ final class ConfigResourcesTest
 		config.configName = "Test config";
 		config.description = "Platform description";
 		config.setId(DbKey.createDbKey(5899L));
+		config.equipmentModel = new EquipmentModel("Test equipment");
+		config.equipmentModel.setId(DbKey.createDbKey(42L));
 		Vector<DecodesScript> scripts = new Vector<>();
 		PlatformConfig scriptConfig = new PlatformConfig();
 		scriptConfig.numPlatformsUsing = 1;
@@ -108,6 +113,7 @@ final class ConfigResourcesTest
 		assertEquals(config.configName, apiConfig.getName());
 		assertEquals(config.description, apiConfig.getDescription());
 		assertEquals(config.getId().getValue(), apiConfig.getConfigId());
+		assertEquals(42L, apiConfig.getEquipmentId());
 		assertEquals(config.decodesScripts.size(), apiConfig.getScripts().size());
 		assertEquals(config.decodesScripts.get(0).scriptName, apiConfig.getScripts().get(0).getName());
 		assertEquals(config.decodesScripts.get(0).scriptType, apiConfig.getScripts().get(0).getHeaderType());
@@ -129,6 +135,7 @@ final class ConfigResourcesTest
 		apiConfig.setDescription("Platform description");
 		apiConfig.setScripts(scriptListBuilder());
 		apiConfig.setConfigId(5899L);
+		apiConfig.setEquipmentId(42L);
 		List<ApiConfigSensor> configSensors = new ArrayList<>();
 		ApiConfigSensor configSensor = new ApiConfigSensor();
 		configSensor.setAbsoluteMax(100.0);
@@ -149,7 +156,7 @@ final class ConfigResourcesTest
 
 		DataType dataType = new DataType(Constants.datatype_CWMS, "Stage");
 		dataType.forceSetId(DbKey.createDbKey(1234L));
-		Mockito.when(dataTypeDao.lookup(null,Constants.datatype_CWMS, "Stage")).thenReturn(Optional.of(dataType));
+		when(dataTypeDao.lookup(null,Constants.datatype_CWMS, "Stage")).thenReturn(Optional.of(dataType));
 		PlatformConfig config = map(apiConfig, dataTypeDao, null);
 
 		assertNotNull(config);
@@ -157,6 +164,7 @@ final class ConfigResourcesTest
 		assertEquals(apiConfig.getName(), config.configName);
 		assertEquals(apiConfig.getDescription(), config.description);
 		assertEquals(apiConfig.getConfigId(), config.getId().getValue());
+		assertEquals(apiConfig.getEquipmentId(), config.getEquipmentModel().getId().getValue());
 		for (Iterator<DecodesScript> scriptName = config.getScripts(); scriptName.hasNext(); )
 		{
 			DecodesScript script = scriptName.next();
@@ -185,6 +193,39 @@ final class ConfigResourcesTest
 			}
 			assertEquals(apiConfig.getConfigSensors().get(0).getProperties(), sensorConfig.getProperties());
 		}
+	}
+
+	@Test
+	void testUnassignedEquipmentModelMapsToNull() throws Exception
+	{
+		PlatformConfig config = new PlatformConfig();
+		config.configName = "Test config";
+		config.setId(DbKey.createDbKey(5899L));
+		assertNull(map(config).getEquipmentId());
+
+		ApiPlatformConfig apiConfig = new ApiPlatformConfig();
+		apiConfig.setName("Test config");
+		assertNull(map(apiConfig, dataTypeDao, null).getEquipmentModel());
+	}
+
+	@Test
+	void testApiPlatformConfigMapDuplicateSensorNumberThrows()
+	{
+		ApiPlatformConfig apiConfig = new ApiPlatformConfig();
+		apiConfig.setName("Test config");
+
+		ApiConfigSensor sensor1 = new ApiConfigSensor();
+		sensor1.setSensorNumber(12);
+		sensor1.setDataTypes(new HashMap<>());
+		sensor1.setProperties(new Properties());
+		ApiConfigSensor sensor2 = new ApiConfigSensor();
+		sensor2.setSensorNumber(12);
+		sensor2.setDataTypes(new HashMap<>());
+		sensor2.setProperties(new Properties());
+		apiConfig.setConfigSensors(List.of(sensor1, sensor2));
+
+		WebAppException ex = assertThrows(WebAppException.class, () -> map(apiConfig, dataTypeDao, null));
+		assertEquals(400, ex.getStatus());
 	}
 
 	@Test

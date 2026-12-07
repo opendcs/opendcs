@@ -19,9 +19,13 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import decodes.cwms.CwmsTimeSeriesDAO;
 import decodes.cwms.CwmsTsId;
@@ -30,6 +34,7 @@ import decodes.db.DatabaseException;
 import decodes.db.Site;
 import decodes.hdb.HdbTsId;
 import decodes.sql.DbKey;
+import decodes.tsdb.CTimeSeries;
 import decodes.tsdb.CompFilter;
 import decodes.tsdb.ComputationExecution;
 import decodes.tsdb.ConstraintException;
@@ -40,6 +45,7 @@ import decodes.tsdb.DbCompResolver;
 import decodes.tsdb.DbIoException;
 import decodes.tsdb.NoSuchObjectException;
 import decodes.tsdb.ProgressListener;
+import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TimeSeriesIdentifier;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -62,13 +68,14 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
-import jakarta.ws.rs.sse.OutboundSseEvent;
 import jakarta.ws.rs.sse.Sse;
 import jakarta.ws.rs.sse.SseEventSink;
 import opendcs.dai.CompDependsDAI;
 import opendcs.dai.ComputationDAI;
 import opendcs.dai.SiteDAI;
 import opendcs.dai.TimeSeriesDAI;
+
+import org.opendcs.odcsapi.beans.ApiCompParm;
 import org.opendcs.odcsapi.beans.ApiCompResults;
 import org.opendcs.odcsapi.beans.ApiComputation;
 import org.opendcs.odcsapi.beans.ApiComputationRef;
@@ -196,11 +203,25 @@ public final class ComputationResources extends OpenDcsResource
 		{
 			throw new MissingParameterException("Missing required computationid parameter.");
 		}
-
-		try (ComputationDAI dai = getLegacyTimeseriesDB().makeComputationDAO())
+		final var tsdb = getLegacyTimeseriesDB();
+		try (ComputationDAI dai = tsdb.makeComputationDAO())
 		{
+			var comp = dai.getComputationById(DbKey.createDbKey(compId));
+			comp.getParmList()
+				.forEach(p ->
+				{
+					try
+					{
+						tsdb.expandSDI(p);
+						log.atWarn().log("Expanded {}", p.getRoleName());
+					}
+					catch (DbIoException | NoSuchObjectException ex)
+					{
+						log.atWarn().setCause(ex).log("Unable to expand {}", p.getRoleName());
+					}
+				});
 			return Response.ok()
-					.entity(DTOMappers.map(dai.getComputationById(DbKey.createDbKey(compId)))).build();
+					.entity(DTOMappers.map(comp)).build();
 		}
 		catch(DbIoException ex)
 		{
@@ -244,6 +265,10 @@ public final class ComputationResources extends OpenDcsResource
 					@ApiResponse(responseCode = "201", description = "Successfully stored computation",
 							content = @Content(mediaType = MediaType.APPLICATION_JSON,
 									schema = @Schema(implementation = ApiComputation.class))),
+					@ApiResponse(responseCode = "400", description = "Bad Request - e.g. a constraint violation "
+							+ "such as a duplicate computation name",
+							content = @Content(mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = Status.class))),
 					@ApiResponse(responseCode = "500", description = "Internal Server Error",
 							content = @Content(mediaType = MediaType.APPLICATION_JSON,
 									schema = @Schema(implementation = Status.class)))
@@ -252,9 +277,42 @@ public final class ComputationResources extends OpenDcsResource
 	public Response postComputation(ApiComputation comp)
 			throws DbException
 	{
-		try (ComputationDAI dai = getLegacyTimeseriesDB().makeComputationDAO())
+		final var tsdb = getLegacyTimeseriesDB();
+		try (ComputationDAI dai = tsdb.makeComputationDAO();
+			 TimeSeriesDAI tsDai = tsdb.makeTimeSeriesDAO())
 		{
+			comp.getParmList()
+				.forEach(p ->
+				{
+					tsDai.findTimeSeriesIdentifier(buildTsString(p), false)
+						 .onSuccess(ts -> p.setTsKey(ts.getKey().getValue()));
+						 // error case doesn't matter here, just means we don't have a specific unique
+						 // time series.
+					// Table select column should not have any "null" values in it,
+					// they just get represented as blank strings.
+					// NOTE: This logic *will* break HDB as this is not how that table is used.
+					// See https://github.com/opendcs/opendcs/issues/2264
+					// for the plans on how this will be addressed.
+					// This fix is a stop gap for current operations.
+					var typeVal = p.getParamType() != null ? p.getParamType() : "";
+					var durationVal = p.getDuration() != null ? p.getDuration() : "";
+					var versionVal = p.getVersion() != null ? p.getVersion() : "";
+
+					p.setTableSelector(typeVal + "." + durationVal + "." + versionVal);
+				});
 			DbComputation dbComp = DTOMappers.map(comp);
+			dbComp.getParmList().forEach(p ->
+			{
+
+				try
+				{
+					tsdb.expandSDI(p);
+				}
+				catch (DbIoException | NoSuchObjectException ex)
+				{
+					log.atWarn().setCause(ex).log("unable to expand {}", p);
+				}
+			});
 			dai.writeComputation(dbComp);
 			return Response.status(Response.Status.CREATED).entity(DTOMappers.map(dbComp)).build();
 		}
@@ -262,6 +320,27 @@ public final class ComputationResources extends OpenDcsResource
 		{
 			throw new DbException("Unable to store computation", ex);
 		}
+	}
+
+	/**
+	 * Stopgap to figure out a better method. This will only work for CWMS and the OpenDCS implementations.
+	 * Additionally, it's arguable this should be handled at the UI level instead of trying to hack it in here.
+	 * @param p provied ApiCompParm instance
+	 * @return a possibly invalid "time series unique string"
+	 */
+	private String buildTsString(ApiCompParm p)
+	{
+		String ret = null;
+		String siteName = p.getSiteName();
+		String dt = p.getDataType();
+		String parameter = dt != null  && dt.indexOf(":") >= 0 ? dt.split(":")[1] : null;
+		String interval = p.getInterval();
+		String duration = p.getDuration();
+		String type = p.getParamType();
+		String version = p.getVersion();
+		ret = String.format("%s.%s.%s.%s.%s.%s", siteName, parameter, type, interval, duration, version);
+		log.atWarn().log("Will search for {}", ret);
+		return ret;
 	}
 
 	@DELETE
@@ -276,6 +355,9 @@ public final class ComputationResources extends OpenDcsResource
 			responses = {
 					@ApiResponse(responseCode = "204", description = "Successfully deleted computation"),
 					@ApiResponse(responseCode = "400", description = "Missing required computationid parameter"),
+					@ApiResponse(responseCode = "409", description = "Conflict - Computation is in use and cannot be deleted",
+							content = @Content(mediaType = MediaType.APPLICATION_JSON,
+									schema = @Schema(implementation = Status.class))),
 					@ApiResponse(responseCode = "500", description = "Internal Server Error")
 			}
 	)
@@ -357,7 +439,9 @@ public final class ComputationResources extends OpenDcsResource
 		{
 			DbComputation comp = dai.getComputationById(DbKey.createDbKey(computationId));
 
-			List<DbComputation> resolvedComps = resolveComputations(comp, computationId, tsId, tsDai, compDependsDai);
+			List<String> diagnostics = new ArrayList<>();
+			List<DbComputation> resolvedComps =
+					resolveComputations(comp, computationId, tsId, tsDai, compDependsDai, diagnostics);
 
 			String taskID = UUID.randomUUID().toString();
 
@@ -366,31 +450,35 @@ public final class ComputationResources extends OpenDcsResource
 			Date startDate = Date.from(startTime);
 			Date endDate = Date.from(endTime);
 
+			final var channel = new SseChannel(sse, eventSink, compStatus, taskID);
+
 			List<TimeSeriesIdentifier> outputList = new ArrayList<>();
 			for(DbComputation resolvedComp : resolvedComps)
 			{
-				outputList.addAll(processOutputTsIds(resolvedComp, tsDai, siteDai, computationId, taskID, sse, eventSink));
+				outputList.addAll(processOutputTsIds(resolvedComp, tsDai, siteDai, computationId, channel));
 			}
 
 			final var contextMap = MDC.getCopyOfContextMap();
 			log.trace("Starting computation");
 			CompletableFuture.runAsync(() ->
 			{
-				OutboundSseEvent event = sse.newEventBuilder()
-						.name(compStatus)
-						.id(taskID)
-						.mediaType(MediaType.TEXT_PLAIN_TYPE)
-						.data(String.format("Running computation with ID: %s", computationId))
-						.build();
-				eventSink.send(event);
+				channel.sendText(String.format("Running computation with ID: %s", computationId));
 
+				// Anything the input resolution had to say -- a recovered binding, or the reason
+				// this run is expected to come back empty.
+				for(String diagnostic : diagnostics)
+				{
+					channel.sendText(diagnostic);
+				}
+
+				List<CTimeSeries> computed = List.of();
 				try
 				{
 					if (contextMap != null)
 					{
 						MDC.setContextMap(contextMap);
 					}
-					executeAndPublishResult(computationId, resolvedComps, startDate, endDate, sse, eventSink, compStatus, taskID);
+					computed = executeAndPublishResult(computationId, resolvedComps, startDate, endDate, channel);
 				}
 				catch (RuntimeException ex)
 				{
@@ -400,7 +488,7 @@ public final class ComputationResources extends OpenDcsResource
 				{
 					try
 					{
-						processOutput(outputList, taskID, sse, eventSink, startTime, endTime);
+						processOutput(computed, outputList, channel, startTime, endTime);
 					}
 					catch (RuntimeException ex)
 					{
@@ -436,16 +524,18 @@ public final class ComputationResources extends OpenDcsResource
 
 	/**
 	 * Resolves the computation(s) that should actually be executed. Non-group computations
-	 * run as-is. Group computations are made concrete against either the single supplied
+	 * run as-is, unless their input binding is missing -- see {@link #resolveConcreteInputs}.
+	 * Group computations are made concrete against either the single supplied
 	 * tsid, or -- if none was supplied -- against every time series currently known to
 	 * trigger the computation, mirroring the expansion the thick-client comp-run tool performs.
 	 */
 	private List<DbComputation> resolveComputations(DbComputation comp, Long computationId, Long tsId,
-			TimeSeriesDAI tsDai, CompDependsDAI compDependsDai) throws DbIoException, NoSuchObjectException
+			TimeSeriesDAI tsDai, CompDependsDAI compDependsDai, List<String> diagnostics)
+			throws DbIoException, NoSuchObjectException
 	{
 		if (!comp.hasGroupInput())
 		{
-			return List.of(comp);
+			return List.of(resolveConcreteInputs(comp, computationId, tsDai, compDependsDai, diagnostics));
 		}
 
 		if (tsId != null)
@@ -477,15 +567,111 @@ public final class ComputationResources extends OpenDcsResource
 		return resolvedComps;
 	}
 
+	/**
+	 * A non-group computation carries its input binding in each parm's SITE_DATATYPE_ID. If that
+	 * is missing the computation cannot read its inputs, and a manual run quietly produces
+	 * nothing -- the automatic path never notices because it takes its inputs from the tasklist
+	 * with real identifiers already attached.
+	 *
+	 * <p>Recover by resolving the computation against the dependency table, which lists the
+	 * concrete time series that trigger it, exactly as the group path does. This repairs
+	 * computations whose stored binding was lost without needing a data migration. If the
+	 * dependencies cannot supply a binding either, run anyway but record why the run is
+	 * expected to come back empty, so the caller is told rather than left guessing.
+	 */
+	private DbComputation resolveConcreteInputs(DbComputation comp, Long computationId,
+			TimeSeriesDAI tsDai, CompDependsDAI compDependsDai, List<String> diagnostics)
+			throws DbIoException
+	{
+		List<String> unresolved = unresolvedInputRoles(comp);
+		if (unresolved.isEmpty())
+		{
+			return comp;
+		}
+		log.info("Computation ID {} has unbound input parm(s) {} -- attempting to resolve from "
+				+ "its dependencies.", computationId, unresolved);
+		for(TimeSeriesIdentifier trigger : compDependsDai.getTriggersFor(DbKey.createDbKey(computationId)))
+		{
+			try
+			{
+				DbComputation concrete = DbCompResolver.makeConcrete(getLegacyTimeseriesDB(), tsDai,
+						trigger, comp, true);
+				if (unresolvedInputRoles(concrete).isEmpty())
+				{
+					diagnostics.add(String.format(
+							"Input parm(s) %s had no time series bound; resolved from dependency '%s'.",
+							unresolved, trigger.getUniqueString()));
+					return concrete;
+				}
+			}
+			catch(NoSuchObjectException ex)
+			{
+				log.warn("Could not resolve computation ID {} against dependency '{}' -- {}",
+						computationId, trigger.getUniqueString(), ex.getMessage());
+			}
+		}
+		diagnostics.add(String.format(
+				"Input parm(s) %s have no time series bound and none could be recovered from this "
+				+ "computation's dependencies. Bind the parm to a time series and save the "
+				+ "computation; until then it can only run from the tasklist.", unresolved));
+		return comp;
+	}
+
+	/**
+	 * Roles of the parms that cannot currently be resolved to a stored time series.
+	 * Attempts to expand parameter time series regardless of input/output.
+	 * This allows getting appropriate units set on the algorithm parmref time series which
+	 * only happens with the resolver when exanding a group computation.
+	 *
+	 * NOTE: I *think* the ComputationApp resolve just always passes computations into makeConrete regardless
+	 * of whether it's a group comp. In that case this endpoint should just behave the same way. However, the
+	 * PR this was written for was for just running a group comp correctly in the UI when there were unmapped roles
+	 * and the need to fix the units was just a side affect.
+	 *
+	 * Further consolidations of behavior in regards to computation execution will be performed in a follow up.
+	 *
+	 * I also think the the endpoint should bother with gathering the data and ComputationExecution should *only and always*
+	 * just take a DataCollection object to expand... but that's certainly up for debate, to be had later.
+	 *
+	 * In the mean time, for anyone else that edits computation execution from the api or anywhere else; please be
+	 * careful of your assumptions. Good news is, there's more tests so more issues should be caught early.
+	 *
+	 * @param comp
+	 * @return
+	 */
+	private List<String> unresolvedInputRoles(DbComputation comp)
+	{
+		TimeSeriesDb tsdb = getLegacyTimeseriesDB();
+		List<String> unresolved = new ArrayList<>();
+		for(DbCompParm parm : comp.getParmList())
+		{
+			try
+			{
+				// expandSDI also fills the parm's site and data type, which is what the executive
+				// later needs; a null return means the parm has no usable binding.
+				if (tsdb.expandSDI(parm) == null)
+				{
+					unresolved.add(parm.getRoleName());
+				}
+			}
+			catch(DbIoException | NoSuchObjectException ex)
+			{
+				log.debug("{} parm '{}' does not resolve -- {}", parm.isInput() ? "Input" : "Output", parm.getRoleName(), ex.getMessage());
+				unresolved.add(parm.getRoleName());
+			}
+		}
+		return unresolved;
+	}
+
 	private List<TimeSeriesIdentifier> processOutputTsIds(DbComputation comp, TimeSeriesDAI tsDai, SiteDAI siteDai,
-				Long computationId, String taskID, Sse sse, SseEventSink eventSink) throws DbIoException
+				Long computationId, SseChannel channel) throws DbIoException
 	{
 		List<TimeSeriesIdentifier> outputList = new ArrayList<>();
 		DbKey dataTypeId = null;
 		DataType dataType = null;
 		for(DbCompParm parm : comp.getParmList())
 		{
-			if(parm.getAlgoParmType().contains("o"))
+			if(parm.getAlgoParmType() != null && parm.getAlgoParmType().contains("o"))
 			{
 				boolean isCwms = tsDai instanceof CwmsTimeSeriesDAO;
 				TimeSeriesIdentifier identifier;
@@ -539,14 +725,13 @@ public final class ComputationResources extends OpenDcsResource
 				}
 				catch(NoSuchObjectException ex)
 				{
-					log.error(String.format("Unable to retrieve site name for site ID: %s", parm.getSiteId()), ex);
-					OutboundSseEvent event = sse.newEventBuilder()
-							.name("ERROR")
-							.id(taskID)
+					log.atError()
+					   .setCause(ex)
+					   .log("Unable to retrieve site name for site ID: {}", parm.getSiteId());
+					channel.send(channel.newEvent("ERROR")
 							.mediaType(MediaType.TEXT_PLAIN_TYPE)
 							.data(String.format("No site found with ID: %s for computation with ID: %s", parm.getSiteId().getValue(), computationId))
-							.build();
-					eventSink.send(event);
+							.build());
 				}
 				finally
 				{
@@ -557,81 +742,157 @@ public final class ComputationResources extends OpenDcsResource
 		return outputList;
 	}
 
-	private void executeAndPublishResult(Long computationId, List<DbComputation> comps, Date startDate, Date endDate,
-			Sse sse, SseEventSink eventSink, String compStatus, String taskID)
+	/**
+	 * Runs the resolved computations and persists whatever they produced.
+	 *
+	 * <p>{@link ComputationExecution} only computes: the output time series come back in the
+	 * {@code afterComp} handler, and it is up to the caller what to do with them. A manual run
+	 * deliberately does NOT write them -- the operator has to see the numbers and decide before
+	 * anything reaches the database -- so they are collected here and returned to the caller for
+	 * delivery, while the automatic (tasklist driven) path in {@code ComputationApp} saves them.
+	 *
+	 * @return the computed output time series, in memory and not persisted
+	 */
+	private List<CTimeSeries> executeAndPublishResult(Long computationId, List<DbComputation> comps,
+			Date startDate, Date endDate, SseChannel channel)
 	{
-		try (ComputationExecution execution = new ComputationExecution(createDb(), executors.getComputationExecutor()))
+		SseProgressListener listener = new SseProgressListener(channel);
+		// Computations run in parallel on the shared pool, so afterComp can be called from several
+		// threads at once.
+		List<CTimeSeries> outputs = new CopyOnWriteArrayList<>();
+		try
 		{
-			SseProgressListener listener = new SseProgressListener(eventSink, sse, compStatus, taskID);
-			ComputationExecution.CompResults results = execution.execute(comps, new DataCollection(), startDate, endDate, listener);
+			ComputationExecution.CompResults results;
+			try (ComputationExecution execution = new ComputationExecution(createDb(), executors.getComputationExecutor()))
+			{
+				results = execution.execute(comps, new DataCollection(), startDate, endDate, listener, dc ->
+				{
+					outputs.addAll(dc.getAllTimeSeries());
+					return dc;
+				});
+			}
 
-			OutboundSseEvent event = sse.newEventBuilder()
-					.name(compStatus)
-					.id(taskID)
-					.mediaType(MediaType.TEXT_PLAIN_TYPE)
-					.data(String.format("Computation executed with %d errors", results.numErrors()))
-					.build();
-			eventSink.send(event);
+			reportOutputs(outputs, listener);
+
+			channel.sendText(String.format("Computation executed with %d errors", results.numErrors()));
+			return outputs;
 		}
 		catch (RuntimeException ex)
 		{
 			log.error("Error during computation execution for computation ID: {}", computationId, ex);
-			OutboundSseEvent errEvent = sse.newEventBuilder()
-					.name(compStatus)
-					.id(taskID)
+			// Reported as ERROR, not as a status line: this is a hard failure and the caller has to
+			// be able to tell it apart from ordinary trace output.
+			channel.send(channel.newEvent("ERROR")
 					.mediaType(MediaType.TEXT_PLAIN_TYPE)
-					.data(String.format("Computation failed: %s", ex.getMessage()))
-					.build();
-			eventSink.send(errEvent);
+					.data(String.format("Computation failed: %s", describe(ex)))
+					.build());
+			return List.of();
 		}
 	}
 
-	private void processOutput(List<TimeSeriesIdentifier> outputList, String taskID, Sse sse,
-			SseEventSink eventSink, Instant startDate, Instant endDate)
+	/** Reports what the run computed, so the trace says what is about to be returned. */
+	private void reportOutputs(List<CTimeSeries> outputs, ProgressListener listener)
 	{
-		OutboundSseEvent event;
-		List<ApiTimeSeriesIdentifier> ids = APIStreamMapper.mapList(outputList, ApiTimeSeriesIdentifier.class);
+		if(outputs.isEmpty())
+		{
+			listener.onProgress("Computation produced no output time series.", Level.INFO, null);
+			return;
+		}
+		for(CTimeSeries cts : outputs)
+		{
+			TimeSeriesIdentifier tsid = cts.getTimeSeriesIdentifier();
+			listener.onProgress(String.format("Computed %d values for '%s'", cts.size(),
+					tsid != null ? tsid.getUniqueString() : cts.getNameString()), Level.INFO, null);
+		}
+	}
+
+	/** Exception message plus its root cause, so a wrapped failure still says what went wrong. */
+	private static String describe(Throwable ex)
+	{
+		StringBuilder sb = new StringBuilder(ex.getMessage() != null ? ex.getMessage() : ex.toString());
+		Throwable cause = ex.getCause();
+		while(cause != null)
+		{
+			if(cause.getMessage() != null && sb.indexOf(cause.getMessage()) < 0)
+			{
+				sb.append(": ").append(cause.getMessage());
+			}
+			cause = cause.getCause();
+		}
+		return sb.toString();
+	}
+
+	/**
+	 * Publishes the run's results. The computed values travel inline: a manual run writes nothing,
+	 * so there is nothing for the caller to read back from {@code /tsdata} afterwards.
+	 *
+	 * @param computed the time series the run produced, empty if it produced none
+	 * @param intended parm-derived description of the outputs the computation was meant to write,
+	 *                 used to name them when the run produced nothing
+	 */
+	private void processOutput(List<CTimeSeries> computed, List<TimeSeriesIdentifier> intended,
+			SseChannel channel, Instant startDate, Instant endDate)
+	{
+		Date start = Date.from(startDate);
+		Date end = Date.from(endDate);
+		// A group computation resolves into one concrete computation per trigger and several of
+		// those can share an output series, so key by identifier to get one entry per output
+		// rather than one per resolved computation.
+		Map<String, CTimeSeries> distinct = new LinkedHashMap<>();
+		for(CTimeSeries cts : computed)
+		{
+			TimeSeriesIdentifier tsid = cts.getTimeSeriesIdentifier();
+			distinct.putIfAbsent(tsid != null ? tsid.getUniqueString() : cts.getNameString(), cts);
+		}
+
+		List<TimeSeriesIdentifier> reported = distinct.values().stream()
+				.map(CTimeSeries::getTimeSeriesIdentifier)
+				.filter(Objects::nonNull)
+				.toList();
+
 		ApiCompResults results = new ApiCompResults();
 		results.setEndTime(endDate.toString());
 		results.setStartTime(startDate.toString());
-		results.setTsIds(ids);
+		// Name the intended outputs when the run produced nothing, so the caller can still say
+		// which series came back empty.
+		results.setTsIds(APIStreamMapper.mapList(
+				reported.isEmpty() ? intended : reported, ApiTimeSeriesIdentifier.class));
+		// Quality flags matter to whoever is reviewing a run -- screening results in particular --
+		// and only the database implementation knows how its flag word is encoded, so it renders
+		// them for display here rather than leaving the caller to guess.
+		TimeSeriesDb tsdb = getLegacyTimeseriesDB();
+		results.setData(distinct.values().stream()
+				.map(cts -> DTOMappers.dataMap(cts, start, end, tsdb::flags2display))
+				.toList());
 
-		event = sse.newEventBuilder()
-				.name("Results")
-				.id(taskID)
+		channel.send(channel.newEvent("Results")
 				.mediaType(MediaType.APPLICATION_JSON_TYPE)
 				.data(ApiCompResults.class, results)
-				.build();
-		eventSink.send(event);
+				.build());
 	}
 
 	private static final class SseProgressListener extends ProgressListener
 	{
-		private final SseEventSink eventSink;
-		private final Sse sse;
-		private final String name;
-		private final String taskId;
+		private final SseChannel channel;
 
-		public SseProgressListener(SseEventSink eventSink, Sse sse, String name, String taskId)
+		public SseProgressListener(SseChannel channel)
 		{
-			this.eventSink = eventSink;
-			this.sse = sse;
-			this.name = name;
-			this.taskId = taskId;
+			this.channel = channel;
 		}
 
 		@Override
 		public void onProgress(String message, Level logLevel, Throwable cause)
 		{
 			logEvent(message, logLevel, cause);
-			OutboundSseEvent event = sse.newEventBuilder()
-					.name(name)
-					.id(taskId)
+			// The cause carries the only useful detail for a failure ("Cannot initialize computation
+			// 'x'" says nothing on its own), so fold it into the streamed line -- the caller has no
+			// access to the server log.
+			String data = cause == null ? message : String.format("%s -- %s", message, describe(cause));
+			channel.send(channel.newEvent(channel.eventName())
 					.reconnectDelay(3000L)
-					.data(message)
+					.data(data)
 					.mediaType(MediaType.TEXT_PLAIN_TYPE)
-					.build();
-			eventSink.send(event);
+					.build());
 		}
 	}
 }

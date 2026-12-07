@@ -124,6 +124,10 @@ public class CwmsTsId implements TimeSeriesIdentifier
 			utcOffset, storageUnits);
 		ret.setSite(site);
 		ret.setSiteDisplayName(siteDisplayName);
+		ret.setStorageType(storageType);
+		ret.setActive(active);
+		ret.setAllowDstOffsetVariation(allowDstOffsetVariation);
+		ret.setOffsetErrorAction(offsetErrorAction);
 		
 		return ret;
 	}
@@ -546,7 +550,7 @@ public class CwmsTsId implements TimeSeriesIdentifier
 
 	public void setOffsetErrorAction(OffsetErrorAction offsetErrorAction)
 	{
-		this.offsetErrorAction = offsetErrorAction;
+		this.offsetErrorAction = offsetErrorAction != null ? offsetErrorAction : OffsetErrorAction.IGNORE;
 	}
 
 	public boolean isActive()
