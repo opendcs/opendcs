@@ -36,6 +36,8 @@ import org.opendcs.database.api.OpenDcsDatabase;
 import org.opendcs.database.SimpleDataSource;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
+import org.slf4j.event.Level;
+import org.slf4j.helpers.MessageFormatter;
 import org.xml.sax.SAXException;
 
 import ilex.cmdline.*;
@@ -63,6 +65,7 @@ DECODES database.
 public class DbImport
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
+    private final List<String> issues = new ArrayList<>();
 
 	/**
 	This program imports XML files into the database.
@@ -189,6 +192,7 @@ public class DbImport
 
 	public void importDatabase() throws DatabaseException
 	{
+        issues.clear();
 		try
 		{
 			loadCurrentDatabase();
@@ -240,6 +244,33 @@ public class DbImport
 			throw new DatabaseException("Unable to read or write required data", ex);
 		}
 	}
+
+    public List<String> getIssues()
+    {
+        return List.copyOf(issues);
+    }
+
+    public boolean hasIssues()
+    {
+        return !issues.isEmpty();
+    }
+
+    private void recordError(Exception cause, String template, Object... arguments)
+    {
+        recordFailure(Level.ERROR, cause, template, arguments);
+    }
+
+    private void recordWarning(Exception cause, String template, Object... arguments)
+    {
+        recordFailure(Level.WARN, cause, template, arguments);
+    }
+
+    private void recordFailure(Level level, Exception cause, String template, Object... arguments)
+    {
+        String message = MessageFormatter.arrayFormat(template, arguments).getMessage();
+        issues.add(message + ": " + cause.getMessage());
+        log.atLevel(level).setCause(cause).log(message);
+    }
 
 	Database theDb;
 	DatabaseIO theDbio;
@@ -356,7 +387,7 @@ public class DbImport
 		}
 		catch (DbIoException ex)
 		{
-			log.atWarn().setCause(ex).log("Cannot list loading apps.");
+            recordWarning(ex, "Cannot list loading apps.");
 		}
 		finally
 		{
@@ -375,7 +406,7 @@ public class DbImport
 			}
 			catch(DbIoException ex)
 			{
-				log.atWarn().setCause(ex).log("Cannot list schedule entries.");
+                recordWarning(ex, "Cannot list schedule entries.");
 				theDb.schedEntryList.clear();
 			}
 			finally
@@ -405,7 +436,7 @@ public class DbImport
 				}
 				catch (DbIoException ex)
 				{
-					log.atWarn().setCause(ex).log("Cannot delete schedule entry.");
+                    recordWarning(ex, "Cannot delete schedule entry.");
 				}
 				finally
 				{
@@ -646,9 +677,9 @@ public class DbImport
 				}
 				catch (Exception ex)
 				{
-					log.atError()
-					   .setCause(ex)
-					   .log("Platform {} has an invalid site configuration. Platform will be imported without a site", plat.getDcpAddress());
+                    recordError(ex,
+                            "Platform {} has an invalid site configuration. Platform will be imported without a site",
+                            plat.getDcpAddress());
 					plat.setSite(null);
 				}
 			}
@@ -922,7 +953,7 @@ public class DbImport
 					}
 					catch(Exception ex)
 					{
-						log.atError().setCause(ex).log("An exception was thrown in a call that should never throw an exception.");
+                        recordError(ex, "Could not set platform ID {}", oldId);
 					}
 					log.info("set platform ID to match existing ID={}", oldId);
 					theDb.platformList.add(newPlat);
@@ -1447,9 +1478,7 @@ public class DbImport
 				catch (DatabaseException ex)
 				{
 					EquipmentModel eq = (EquipmentModel)ob;
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import equipment model {}", eq.name);
+                    recordError(ex, "Could not import equipment model {}", eq.name);
 				}
 			}
 		}
@@ -1474,9 +1503,7 @@ public class DbImport
 			}
 			catch (DatabaseException ex)
 			{
-				log.atError()
-				   .setCause(ex)
-				   .log("Could not import configuration {}",pc.configName);
+                recordError(ex, "Could not import configuration {}", pc.configName);
 			}
 
 		}
@@ -1508,9 +1535,7 @@ public class DbImport
 				catch (DatabaseException ex)
 				{
 					Site s = (Site)ob;
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import site {}",s.getPreferredName());
+                    recordError(ex, "Could not import site {}", s.getPreferredName());
 				}
 			}
 		}
@@ -1574,9 +1599,8 @@ public class DbImport
 				}
 				catch (DatabaseException ex)
 				{
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import platform '{}' with id={}", p.makeFileName(), p.getId());
+                    recordError(ex, "Could not import platform '{}' with id={}",
+                            p.makeFileName(), p.getId());
 				}
 			}
 		}
@@ -1596,9 +1620,7 @@ public class DbImport
 				catch (DatabaseException ex)
 				{
 					DataSource ds = (DataSource)ob;
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import data source '{}'", ds.getName());
+                    recordError(ex, "Could not import data source '{}'", ds.getName());
 				}
 			}
 		}
@@ -1616,9 +1638,7 @@ public class DbImport
 				catch (DatabaseException ex)
 				{
 					DataSource ds = (DataSource)ob;
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import group data source '{}'", ds.getName());
+                    recordError(ex, "Could not import group data source '{}'", ds.getName());
 				}
 			}
 		}
@@ -1636,9 +1656,7 @@ public class DbImport
 				catch (DatabaseException ex)
 				{
 					RoutingSpec rs = (RoutingSpec)ob;
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import group routing spec '{}'", rs.getName());
+                    recordError(ex, "Could not import group routing spec '{}'", rs.getName());
 				}
 			}
 		}
@@ -1656,15 +1674,11 @@ public class DbImport
 				}
 				catch (NullPointerException ex)
 				{
-					log.atError()
-					   .setCause(ex)
-					   .log("Error writing '{}'", ob.getObjectType());
+                    recordError(ex, "Error writing '{}'", ob.getObjectType());
 				}
 				catch (DatabaseException ex)
 				{
-					log.atError()
-					   .setCause(ex)
-					   .log("Could not import other modified objs");
+                    recordError(ex, "Could not import '{}'", ob.getObjectType());
 				}
 			}
 		}
@@ -1691,15 +1705,11 @@ public class DbImport
 					}
 					catch (NullPointerException ex)
 					{
-						log.atError()
-					   	   .setCause(ex)
-					       .log("Error writing '{}'", ob.getObjectType());
+                        recordError(ex, "Error writing '{}'", ob.getObjectType());
 					}
 					catch (DatabaseException ex)
 					{
-						log.atError()
-					   	   .setCause(ex)
-					   	   .log("Could not import other modified objs");
+                        recordError(ex, "Could not import '{}'", ob.getObjectType());
 					}
 				}
 			}
@@ -1731,7 +1741,7 @@ public class DbImport
 					}
 					catch(DbIoException ex)
 					{
-						log.warn("Error writing interval.", ex);
+                        recordWarning(ex, "Error writing interval.");
 					}
 					finally
 					{
