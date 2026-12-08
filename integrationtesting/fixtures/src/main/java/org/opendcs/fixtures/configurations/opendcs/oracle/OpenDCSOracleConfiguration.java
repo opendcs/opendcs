@@ -128,6 +128,7 @@ public class OpenDCSOracleConfiguration implements Configuration
         if (db == null)
         {
             db = new OracleContainer("gvenzl/oracle-free:23-full-faststart")
+                    .withLabel("org.opendcs.test.oracle", "true")
                     .withCreateContainerCmdModifier(cmd ->
                         cmd.getHostConfig()
                            .withMemory(4L*1024*1024*1024)

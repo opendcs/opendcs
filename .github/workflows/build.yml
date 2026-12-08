@@ -306,8 +306,10 @@ jobs:
             task: testOpenDCSPostgres
           - name: opendcs-oracle
             task: testOpenDCSOracle
+            oracle: true
           - name: cwms-oracle
             task: testCWMSOracle
+            oracle: true
     steps:
       - name: Clean up disk space, so we don't run out.
         run: |
@@ -347,8 +349,22 @@ jobs:
         working-directory: javascript/opendcs-web-ui-react
         run: npm ci --ignore-scripts
       - name: integration tests (${{ matrix.engine.name }})
+        env:
+          ORACLE_DIAGNOSTICS: ${{ matrix.engine.oracle }}
         run: |
+          if [[ "$ORACLE_DIAGNOSTICS" == 'true' ]]; then
+            bash .github/scripts/monitor-oracle.sh "$RUNNER_TEMP/oracle-diagnostics" &
+            monitor_pid=$!
+            trap 'kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true' EXIT
+          fi
           ./gradlew :testing:opendcs-tests:${{ matrix.engine.task }} --info
+      - name: Upload Oracle diagnostics
+        if: ${{ !cancelled() && matrix.engine.oracle }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: oracle-diagnostics-${{ matrix.engine.name }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/oracle-diagnostics/
+          if-no-files-found: warn
       - name: Upload jacoco exec data
         if: always()
         uses: actions/upload-artifact@v7.0.2

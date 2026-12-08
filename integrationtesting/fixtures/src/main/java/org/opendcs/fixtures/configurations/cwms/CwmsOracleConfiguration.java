@@ -82,6 +82,7 @@ public class CwmsOracleConfiguration implements Configuration
                             .withOfficeId("SPK")
                             .withOfficeEroc("l2")
                             .withEnv("BUILDUSER_PASSWORD", CWMS_BUILDUSER_PASSWORD)
+                            .withLabel("org.opendcs.test.oracle", "true")
                             .withCreateContainerCmdModifier(cmd ->
                             {
                                 cmd.getHostConfig()
