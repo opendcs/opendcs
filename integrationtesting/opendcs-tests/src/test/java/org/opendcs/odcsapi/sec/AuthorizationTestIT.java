@@ -17,7 +17,6 @@ package org.opendcs.odcsapi.sec;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import io.restassured.RestAssured;
@@ -43,8 +42,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 final class AuthorizationTestIT extends BaseApiIT
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
-	private static final Pattern PATH_PARAMETER = Pattern.compile("\\{[^/}]+}");
-	private static final String UNAUTHENTICATED_PATH_PARAMETER_VALUE = "unauthorized";
 
 	@Test
 	void unauthorizedAccessShouldReturn401()
@@ -109,10 +106,7 @@ final class AuthorizationTestIT extends BaseApiIT
 							{
 								acceptType = acceptContent.keySet().iterator().next();
 							}
-							// Give RestAssured a concrete URL so the request reaches the server for the 401 check.
-							return new Endpoint(PATH_PARAMETER.matcher(e.getKey())
-											.replaceAll(UNAUTHENTICATED_PATH_PARAMETER_VALUE),
-									opEntry.getKey(), contentType, acceptType);
+							return new Endpoint(e.getKey(), opEntry.getKey(), contentType, acceptType);
 						}));
 	}
 
