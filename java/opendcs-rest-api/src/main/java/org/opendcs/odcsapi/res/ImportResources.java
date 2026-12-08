@@ -219,7 +219,9 @@ public final class ImportResources extends OpenDcsResource
         DbImport dbImport = new DbImport(db, false, keepOld, false, false, false,
                 null, null, null, null, List.of(file.toString()));
         dbImport.importDatabase();
-        return importResult(DECODES_IMPORT_TYPE, true, "Import completed successfully.");
+        return importResult(DECODES_IMPORT_TYPE, !dbImport.hasIssues(), dbImport.hasIssues()
+                ? ("Import completed with problems: " + String.join("; ", dbImport.getIssues()))
+                : "Import completed successfully.");
     }
 
     private ApiImportResult importComputations(boolean keepOld, boolean createTimeSeries, java.nio.file.Path file)
