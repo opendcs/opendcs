@@ -17,6 +17,7 @@ package org.opendcs.odcsapi.res;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.Serializable;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -44,6 +45,7 @@ public final class ImportUploads implements ServletContextListener
     private static final Logger log = OpenDcsLoggerFactory.getLogger();
     private static final String SESSION_KEY = ImportUploads.class.getName();
     private static final String DIRECTORY_KEY = SESSION_KEY + ".directory";
+    private static final Object SESSION_LOCK = new Object();
 
     @Override
     public void contextInitialized(ServletContextEvent event)
@@ -80,10 +82,9 @@ public final class ImportUploads implements ServletContextListener
         {
             // Example staged filename: import-1234567890123456789.upload
             file = Files.createTempFile(directory, "import-", ".upload");
-            file.toFile().deleteOnExit();
             Files.writeString(file, content);
             String id = UUID.randomUUID().toString();
-            synchronized (session)
+            synchronized (SESSION_LOCK)
             {
                 SessionUploads pending = (SessionUploads) session.getAttribute(SESSION_KEY);
                 if (pending == null)
@@ -91,7 +92,7 @@ public final class ImportUploads implements ServletContextListener
                     pending = new SessionUploads();
                     session.setAttribute(SESSION_KEY, pending);
                 }
-                pending.add(id, new Upload(file, organization, preview));
+                pending.add(id, new StoredUpload(file.toString(), organization, preview));
             }
             retained = true;
             return id;
@@ -163,12 +164,18 @@ public final class ImportUploads implements ServletContextListener
         }
     }
 
-    private static final class SessionUploads implements HttpSessionBindingListener
+    private record StoredUpload(String file, String organization, ApiImportResult preview) implements Serializable
     {
-        private final Map<String, Upload> uploads = new HashMap<>();
+    }
+
+    private static final class SessionUploads implements HttpSessionBindingListener, Serializable
+    {
+        private static final long serialVersionUID = 1L;
+
+        private final Map<String, StoredUpload> uploads = new HashMap<>();
         private boolean closed;
 
-        synchronized void add(String id, Upload upload)
+        synchronized void add(String id, StoredUpload upload)
         {
             if (closed)
             {
@@ -179,11 +186,11 @@ public final class ImportUploads implements ServletContextListener
 
         synchronized Upload take(String id, String organization)
         {
-            Upload upload = uploads.get(id);
+            StoredUpload upload = uploads.get(id);
             if (upload != null && Objects.equals(organization, upload.organization()))
             {
                 uploads.remove(id);
-                return upload;
+                return new Upload(Path.of(upload.file()), upload.organization(), upload.preview());
             }
             return null;
         }
@@ -197,9 +204,9 @@ public final class ImportUploads implements ServletContextListener
         private void deleteSessionUploads()
         {
             closed = true;
-            for (Upload upload : uploads.values())
+            for (StoredUpload upload : uploads.values())
             {
-                upload.deleteFile();
+                delete(Path.of(upload.file()));
             }
             uploads.clear();
         }

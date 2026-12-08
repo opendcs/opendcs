@@ -29,7 +29,6 @@ import decodes.tsdb.DbIoException;
 import decodes.tsdb.ImportComp;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TsImporter;
-import decodes.tsdb.xml.DbXmlException;
 import decodes.util.DecodesSettings;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -145,7 +144,7 @@ public final class ImportResources extends OpenDcsResource
             result.setSizeBytes(upload.preview().getSizeBytes());
             return Response.ok(result).build();
         }
-        catch (DatabaseException | DbXmlException | DbIoException | IllegalStateException ex)
+        catch (DatabaseException | DbIoException | IllegalStateException ex)
         {
             log.error("Import failed for upload {}", uploadId, ex);
             throw new DbException("Import failed: " + ex.getMessage(), ex);
@@ -224,12 +223,11 @@ public final class ImportResources extends OpenDcsResource
     }
 
     private ApiImportResult importComputations(boolean keepOld, boolean createTimeSeries, java.nio.file.Path file)
-            throws DbXmlException
     {
         ImportComp importComp = new ImportComp(getLegacyTimeseriesDB(), createTimeSeries, keepOld, List.of(file.toString()));
         importComp.runApp();
         return importResult(COMPUTATIONS_IMPORT_TYPE, !importComp.hasErrors(), importComp.hasErrors()
-                ? "Import completed with problems: " + String.join("; ", importComp.getErrors())
+                ? ("Import completed with problems: " + String.join("; ", importComp.getErrors()))
                 : "Import completed successfully.");
     }
 
