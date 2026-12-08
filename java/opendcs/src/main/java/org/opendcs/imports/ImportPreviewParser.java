@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -139,14 +138,7 @@ public final class ImportPreviewParser
             XMLStreamReader reader = xmlReader(content);
             try
             {
-                String root = null;
-                while (reader.hasNext())
-                {
-                    if (reader.next() == XMLStreamConstants.START_ELEMENT && root == null)
-                    {
-                        root = reader.getLocalName();
-                    }
-                }
+                String root = readRootElement(reader);
                 if ("CompMetaData".equalsIgnoreCase(root) || "LoadingApplication".equalsIgnoreCase(root))
                 {
                     return ImportType.COMPUTATIONS;
@@ -176,6 +168,19 @@ public final class ImportPreviewParser
         return factory.createXMLStreamReader(new StringReader(content));
     }
 
+    private static String readRootElement(XMLStreamReader reader) throws XMLStreamException
+    {
+        String root = null;
+        while (reader.hasNext())
+        {
+            if (reader.next() == XMLStreamConstants.START_ELEMENT && root == null)
+            {
+                root = reader.getLocalName();
+            }
+        }
+        return root;
+    }
+
     private static void inspectXml(String content, boolean computations, Map<String, Long> counts,
             List<String> warnings) throws InspectionException
     {
@@ -194,14 +199,7 @@ public final class ImportPreviewParser
                         depth++;
                         if (!computations || depth <= 2)
                         {
-                            for (String object : objects)
-                            {
-                                if (object.equalsIgnoreCase(reader.getLocalName()))
-                                {
-                                    counts.merge(object, 1L, Long::sum);
-                                    break;
-                                }
-                            }
+                            countObject(reader.getLocalName(), objects, counts);
                         }
                     }
                     else if (event == XMLStreamConstants.END_ELEMENT)
@@ -225,6 +223,18 @@ public final class ImportPreviewParser
         }
     }
 
+    private static void countObject(String element, List<String> objects, Map<String, Long> counts)
+    {
+        for (String object : objects)
+        {
+            if (object.equalsIgnoreCase(element))
+            {
+                counts.merge(object, 1L, Long::sum);
+                return;
+            }
+        }
+    }
+
     private static ImportPreview inspectTimeSeries(String content, long sizeBytes, TimeZone defaultTimeZone,
             Supplier<TimeSeriesIdentifier> makeEmptyTsId, Map<String, Long> counts, List<String> warnings)
             throws InspectionException
@@ -239,18 +249,18 @@ public final class ImportPreviewParser
         {
             throw new InspectionException("Unable to read time series import content.", ex);
         }
-        Date first = null;
-        Date last = null;
+        Instant first = null;
+        Instant last = null;
         long samples = 0;
         for (CTimeSeries timeSeries : series)
         {
             samples += timeSeries.size();
             if (timeSeries.size() > 0)
             {
-                Date start = timeSeries.sampleAt(0).getTime();
-                Date end = timeSeries.sampleAt(timeSeries.size() - 1).getTime();
-                first = first == null || start.before(first) ? start : first;
-                last = last == null || end.after(last) ? end : last;
+                Instant start = timeSeries.sampleAt(0).getTime().toInstant();
+                Instant end = timeSeries.sampleAt(timeSeries.size() - 1).getTime().toInstant();
+                first = first == null || start.isBefore(first) ? start : first;
+                last = last == null || end.isAfter(last) ? end : last;
             }
         }
         counts.put("timeSeries", (long) series.size());
@@ -260,6 +270,6 @@ public final class ImportPreviewParser
             warnings.add("No valid samples were found.");
         }
         return new ImportPreview(ImportType.TIMESERIES, sizeBytes, counts,
-                first == null ? null : first.toInstant(), last == null ? null : last.toInstant(), warnings);
+                first, last, warnings);
     }
 }

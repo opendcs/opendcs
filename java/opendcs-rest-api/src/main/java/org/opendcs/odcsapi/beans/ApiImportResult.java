@@ -15,6 +15,7 @@
 
 package org.opendcs.odcsapi.beans;
 
+import java.io.Serializable;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.Map;
@@ -23,8 +24,10 @@ import java.util.List;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 @Schema(description = "Result of an import operation.")
-public final class ApiImportResult
+public final class ApiImportResult implements Serializable
 {
+    private static final long serialVersionUID = 1L;
+
     @Schema(description = "Type of import that was performed.", example = "decodes")
     private String importType = null;
     @Schema(description = "True if the import was a validate-only (preview) run.", example = "true")
@@ -36,16 +39,6 @@ public final class ApiImportResult
 
     @Schema(description = "Session-bound upload ID returned by preview and consumed by confirmation.")
     private String uploadId;
-
-    public String getUploadId()
-    {
-        return uploadId;
-    }
-
-    public void setUploadId(String uploadId)
-    {
-        this.uploadId = uploadId;
-    }
 
     @Schema(description = "Importer selected from the uploaded content.", example = "dbimport")
     private String importer;
@@ -60,6 +53,16 @@ public final class ApiImportResult
     private String lastSampleTime;
     @Schema(description = "File inspection warnings. Preview does not check database conflicts or dependencies.")
     private List<String> warnings = new ArrayList<>();
+
+    public String getUploadId()
+    {
+        return uploadId;
+    }
+
+    public void setUploadId(String uploadId)
+    {
+        this.uploadId = uploadId;
+    }
 
     public String getImporter()
     {
