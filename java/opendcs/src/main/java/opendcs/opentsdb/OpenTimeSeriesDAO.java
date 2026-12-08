@@ -803,8 +803,9 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
 					binds.add(tv2write.getFlags());
 					DbKey sourceId = tv2write.getSourceId();
-
-					binds.add(DbKey.isNull(sourceId) ? daoSourceId : sourceId);
+					sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
+					log.info("using source id {}", sourceId);
+					binds.add(sourceId);
 					binds.add(now);
 					numNew.incrementAndGet();
 					return binds.toArray(new Object[0]);
@@ -817,8 +818,9 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
 					binds.add(tv2write.getFlags());
 					DbKey sourceId = tv2write.getSourceId();
-
-					binds.add(DbKey.isNull(sourceId) ? daoSourceId : sourceId);
+					sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
+					log.info("using source id {}", sourceId);
+					binds.add(sourceId);
 					binds.add(now);
 					binds.add(ts.getSDI());
 					binds.add(tv2write.getTime());

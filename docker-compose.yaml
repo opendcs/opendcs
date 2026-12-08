@@ -82,6 +82,37 @@ services:
       set-db-type:
         required: true
         condition: service_completed_successfully
+  computation:
+    build:
+      context: .
+      target: compproc
+    environment:
+      - DATABASE_TYPE=OpenDCS-Postgres
+      - DATABASE_URL=jdbc:postgresql://db:5432/dcs
+      - DATABASE_USERNAME=app
+      - DATABASE_PASSWORD=app_pass
+      - KEYGENERATOR=decodes.sql.SequenceKeyGenerator
+      - DATATYPE_STANDARD=CWMS
+    depends_on:
+      api:
+        required: true
+        condition: service_healthy
+  comp-depends:
+    build:
+      context: .
+      target: compdepends
+    command: ["/compdepends.sh", "-F"]
+    environment:
+      - DATABASE_TYPE=OpenDCS-Postgres
+      - DATABASE_URL=jdbc:postgresql://db:5432/dcs
+      - DATABASE_USERNAME=app
+      - DATABASE_PASSWORD=app_pass
+      - KEYGENERATOR=decodes.sql.SequenceKeyGenerator
+      - DATATYPE_STANDARD=CWMS
+    depends_on:
+      api:
+        required: true
+        condition: service_healthy
   pgadmin:
     image: dpage/pgadmin4
     environment:

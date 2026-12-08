@@ -34,11 +34,12 @@ BEGIN
 		from cp_comp_depends, cp_computation
 		where cp_comp_depends.ts_id = l_ts_id
 		and cp_comp_depends.computation_id = cp_computation.computation_id
+		and cp_computation.loading_application_id is not null
 	LOOP
-		
+		raise notice 'Adding % for app % from source %', l_message, l_app_id_rec.loading_application_id, l_source_id;
 		insert into cp_comp_tasklist(loading_application_id, source_id, message)
 		values (l_app_id_rec.loading_application_id, l_source_id, l_message);
-		raise notice 'Added % for app % from source %', l_message, l_app_id_rec.loading_application_id, l_source_id;
+		raise notice 'Added';
 	END LOOP;
 	return null;
 END;
