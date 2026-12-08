@@ -39,9 +39,9 @@ import hec.data.cwmsRating.RatingSet;
 
 
 @Algorithm(
-		description = "Reservoir Inflow calculation based on an algorithm developed by NWP," +
-				" Which utilizes storage change, releases, and additional outflows to calculate release " +
-				" based on the output time series duration.")
+        description = "Reservoir Inflow calculation based on an algorithm developed by NWP," +
+                " Which utilizes storage change, releases, and additional outflows to calculate release " +
+                " based on the output time series duration.")
 
 public final class InflowEstimationAlgo extends AW_AlgorithmBase
 {
@@ -101,7 +101,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	 */
 	@org.opendcs.annotations.PropertySpec(name = "stagePoolStorageRating", propertySpecType = PropertySpec.STRING,
 			description = "Rating curve specification for the pool-stage to storage conversion, " +
-					"Example: BLUO.Stage;Flow.Linear.USGS-NWIS")
+					"Example: BLU.Elev-Forebay;Stor.Standard.CENWP")
 	public String stagePoolStorageRating;
 
 	@org.opendcs.annotations.PropertySpec(name = "tailwaterToReleaseRating", propertySpecType = PropertySpec.STRING,
@@ -125,10 +125,10 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	private String durationPeriod;
 	// Required for new CWMS output series, whose persisted UTC offset is initially undefined.
 	private Integer effectiveOutputOffsetSeconds;
-
-	/**
-	 * Algorithm-specific initialization provided by the subclass.
-	 */
+    /**
+     * Algorithm-specific initialization provided by the subclass.
+     */
+	@Override
 	protected void initAWAlgorithm() throws DbCompException
 	{
 		_awAlgoType = AWAlgoType.AGGREGATING;
@@ -189,7 +189,6 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		ParmRef tailwaterStageRef = getParmRef("tailwaterStage");
 		ParmRef poolStageRef = getParmRef("poolStage");
 		ParmRef storageVolumeRef = getParmRef("storageVolume");
-		// Alternative roles may be omitted from the computation XML.
 		inflowTs = getParmRef("inflow").timeSeries;
 		outflowTs1 = getTimeSeries(outflow1);
 		outflowTs2 = getTimeSeries(outflow2);
@@ -202,11 +201,6 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		stagePoolTs = getTimeSeries(poolStageRef);
 		storageTs = getTimeSeries(storageVolumeRef);
 
-		if((tailwaterTs == null || tailwaterTs.getTimeSeriesIdentifier() == null)
-				&& (releaseTs == null || releaseTs.getTimeSeriesIdentifier() == null))
-		{
-			throw new DbCompException("InflowEstimationAlgo requires either tailwaterStage or releaseFlow to be configured");
-		}
 		if((tailwaterTs != null && tailwaterTs.getTimeSeriesIdentifier() != null)
 				&& tailwaterToReleaseRating == null)
 		{
@@ -221,6 +215,16 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		{
 			throw new DbCompException("InflowEstimationAlgo requires stagePoolStorageRating when poolStage is configured");
 		}
+		if(isConfigured(tailwaterTs) && isConfigured(releaseTs))
+		{
+			log.warn("Both tailwaterStage ('{}') and releaseFlow ('{}') are configured; using tailwaterStage "
+					+ "and ignoring releaseFlow.", tailwaterTs.getNameString(), releaseTs.getNameString());
+		}
+		if(isConfigured(stagePoolTs) && isConfigured(storageTs))
+		{
+			log.warn("Both poolStage ('{}') and storageVolume ('{}') are configured; using poolStage "
+					+ "and ignoring storageVolume.", stagePoolTs.getNameString(), storageTs.getNameString());
+		}
 		TimeSeriesIdentifier timeSeriesIdentifier = inflowTs.getTimeSeriesIdentifier();
 		if(!(timeSeriesIdentifier instanceof CwmsTsId))
 		{
@@ -230,10 +234,15 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		durationPeriod = ((CwmsTsId) timeSeriesIdentifier).getDuration();
 	}
 
-	/** Returns no series for an omitted optional role rather than dereferencing a null ParmRef. */
+	/** Returns the series for a configured role, or null for an omitted role. */
 	private CTimeSeries getTimeSeries(ParmRef parmRef)
 	{
 		return parmRef == null ? null : parmRef.timeSeries;
+	}
+
+	private static boolean isConfigured(CTimeSeries timeSeries)
+	{
+		return timeSeries != null && timeSeries.getTimeSeriesIdentifier() != null;
 	}
 
 	@Override
@@ -282,9 +291,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	}
 
 	/**
-	 * Calculates one inflow value for an eligible candidate output period.
-	 * Uses the output duration as the look-back window.
-	 * This method is called once after iterating all time slices
+	 * Calculates inflow at a matching period end using the output duration as the look-back window.
 	 */
 	@Override
 	protected void afterTimeSlices()
@@ -328,7 +335,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 	@Override
 	public void alwaysAfterTimeSlices()
 	{
-		// closing connection and releasing resources here as this hook runs even when computation fails.
+		// This hook also runs when computation fails.
 		if(conn != null)
 		{
 			try
@@ -354,13 +361,13 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 
 	private void aggregateAllTimeSeries(List<Double> constituents)
 	{
-
 		double flow = 0.0;
 		for(Double constituent : constituents)
 		{
 			flow += constituent;
 		}
-		setOutput(inflow, flow);
+		// The default aggregate save uses the period start.
+		setOutput(inflow, flow, _aggregatePeriodEnd);
 	}
 
 	private boolean matchesInflowIntervalOffset(CTimeSeries timeSeries, Date date)
@@ -374,7 +381,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 					|| utcOffset == HecConstants.UNDEFINED_UTC_OFFSET
 					|| utcOffset == HecConstants.NO_UTC_OFFSET)
 			{
-				// New outputs use the first eligible offset for the current run.
+				// The first candidate sets the offset before its data is evaluated.
 				int candidateOffset = TSUtil.getIntervalOffsetForTime(
 						IntervalCodes.getInterval(timeSeries.getInterval()), date);
 				if(effectiveOutputOffsetSeconds == null)
@@ -401,13 +408,12 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 
 	private double averageOverTimestep(NavigableMap<Long, Double> values) throws NotEnoughDataException
 	{
-		// Flow samples are end-of-period stepped values.
 		return averageEndOfPeriodValues(values, _aggregatePeriodEnd,
 				IntervalCodes.getIntervalSeconds(durationPeriod));
 	}
 
 	/**
-	 * Calculates a duration-weighted average of end-of-period values.
+	 * Averages end-of-period values over the portion of the window covered by their intervals.
 	 */
 	static double averageEndOfPeriodValues(NavigableMap<Long, Double> values, Date windowEnd,
 			long durationSeconds) throws NotEnoughDataException
@@ -418,7 +424,6 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		long windowEndMs = windowEnd.getTime();
 		long durationMs = durationSeconds * 1000L;
 		long windowStart = windowEndMs - durationMs;
-		// //Calculate as end-of-period stepped, keep the part of each sample interval within the window.
 		Long s = values.ceilingKey(windowStart);
 		while(s != null)
 		{
@@ -450,7 +455,6 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 
 	private void extendTimeSeries(CTimeSeries timeSeries) throws DbCompException
 	{
-		// Extend the role's series for the current output window.
 		Date start = Date.from(_aggregatePeriodEnd.toInstant().minusSeconds(IntervalCodes.getIntervalSeconds(durationPeriod)));
 		TSUtil.extendTimeSeries(timeSeriesDAO, timeSeries, start, _aggregatePeriodEnd);
 	}
@@ -461,6 +465,8 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		if(stagePoolTs != null && stagePoolTs.getTimeSeriesIdentifier() != null)
 		{
 			extendTimeSeries(stagePoolTs);
+			requireSamplesToRate(stagePoolTs, "poolStage", _aggregatePeriodEnd,
+					IntervalCodes.getIntervalSeconds(durationPeriod));
 			TSUtil.convertUnits(stagePoolTs, stagePoolTs.getTimeSeriesIdentifier().getStorageUnits());
 			storageRaw = rate(conn, stagePoolTs, stageStorRatingSet);
 			log.atDebug().log(_aggregatePeriodEnd + ": rated storage: " + storageRaw);
@@ -485,7 +491,7 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 
 	}
 
-	/** Returns storage change over the window as a flow rate. */
+	/** Returns the change in storage per second using exact or interpolated endpoint values. */
 	static double calculateStorageChangeRate(NavigableMap<Long, Double> values, Date windowEnd,
 			long durationSeconds) throws NotEnoughDataException
 	{
@@ -526,16 +532,22 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		if(tailwaterTs != null && tailwaterTs.getTimeSeriesIdentifier() != null)
 		{
 			extendTimeSeries(tailwaterTs);
+			requireSamplesToRate(tailwaterTs, "tailwaterStage", _aggregatePeriodEnd,
+					IntervalCodes.getIntervalSeconds(durationPeriod));
 			TSUtil.convertUnits(tailwaterTs, tailwaterTs.getTimeSeriesIdentifier().getStorageUnits());
 			releaseRaw = rate(conn, tailwaterTs, tailwaterReleaseRatingSet);
 			log.atDebug().log(_aggregatePeriodEnd + ": rated release: " + releaseRaw);
 		}
-		else
+		else if(isConfigured(releaseTs))
 		{
 			extendTimeSeries(releaseTs);
 			TSUtil.convertUnits(releaseTs, releaseTs.getTimeSeriesIdentifier().getStorageUnits());
 			releaseRaw = getValues(releaseTs);
 			log.atDebug().log(_aggregatePeriodEnd + ": release ts: " + releaseRaw);
+		}
+		else
+		{
+			return 0.0;
 		}
 		double release = averageOverTimestep(releaseRaw);
 		log.atDebug().log(_aggregatePeriodEnd + ": averaged release: " + release);
@@ -553,6 +565,23 @@ public final class InflowEstimationAlgo extends AW_AlgorithmBase
 		return retval;
 	}
 
+
+	/**
+	 * Treats an empty loaded stage series as missing data before calling the rating API.
+	 */
+	static void requireSamplesToRate(CTimeSeries timeSeries, String roleName, Date windowEnd, long durationSeconds)
+			throws NotEnoughDataException
+	{
+		if(timeSeries.size() > 0)
+		{
+			return;
+		}
+		Date windowStart = Date.from(windowEnd.toInstant().minusSeconds(durationSeconds));
+		log.warn("No {} data found for '{}' between {} and {}; skipping inflow for the period ending {}.",
+				roleName, timeSeries.getNameString(), windowStart.toInstant(), windowEnd.toInstant(),
+				windowEnd.toInstant());
+		throw new NotEnoughDataException("No " + roleName + " data to rate for the period ending " + windowEnd);
+	}
 
 	private static NavigableMap<Long, Double> rate(Connection conn, CTimeSeries timeSeries, RatingSet ratingSet) throws DbCompException
 	{
