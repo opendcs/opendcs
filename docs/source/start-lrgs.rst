@@ -51,8 +51,8 @@ These instructions will assume a fresh system without any OpenDCS components ins
 Install Java
 ------------
 
-The minimum Java is 8. However, we recommend a Java 11 Runtime to take advantage of performance
-improvements to java.
+The minimum Java is 21. Java 25 or higher should work; however, they are not tested at this time
+due to limitations in required testing libraries.
 
 The following example uses the "main-nightly" release. This release will include any new features
 but may be unstable. Substitute for a specific release, such as 7.0.14 in any environments that require
@@ -60,7 +60,7 @@ stability
 
 .. code-block:: bash
     
-    sudo dnf install java-11-openjdk-headless
+    sudo dnf install java-21-openjdk-headless
 
 Download and extract OpenDCS
 ----------------------------
