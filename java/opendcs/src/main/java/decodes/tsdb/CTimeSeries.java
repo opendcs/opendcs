@@ -68,6 +68,9 @@ public class CTimeSeries
     private DbKey computationId;
 
     /** The vector of variables. */
+    // TODO: change to NavigableMap<Instant,TimedVariable>
+    // The loop for findWithin takes excessive amounts
+    // of time with large data especially in loops
     private ArrayList<TimedVariable> vars;
 
     /** For tracking tasklist records of computations. */
