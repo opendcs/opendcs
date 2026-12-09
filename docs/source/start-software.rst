@@ -87,14 +87,6 @@ Information about OpenDCS can be found on the github repository.
 
 Github: https://github.com/opendcs/opendcs 
 
-Where can I find this information in PDF format?
-------------------------------------------------
-
-Previous versions of OpenDCS (before 7.0.0), included a doc folder
-in the install directory (ie C:\\OPENDCS\\doc), with PDFs, which were
-previously developer or advanced-user focused.  Versions 7.0.0 
-and after include html code in the OPENDCS\\doc folder.  The content of
-the older PDFs is now contained in the html files.
 
 What is the history of OpenDCS?
 -------------------------------
@@ -109,25 +101,49 @@ What is the history of OpenDCS?
 * 2008 - CP ported to USACE CWMS
 * 2012 - "OpenDCS" released with several improvement to GUI design
 * 2014 - OpenTSBD (Time Series Database) - implemented in PostgreSQL
-* 2015 and later - Improvements to all modules
+* 2015 - 2024 - Improvements to all modules
+* 2024 - migration to a more formal client/server model and general improvements to application design
 
 *************************
 How do I install OpenDCS?
 *************************
 
-Installing OpenDCS requires a few steps outlined below.  The 
-content below is catered towards users who wish to install
-OpenDCS on personal workstations. 
+The future 8.x series does not currently have simple distribution.
+The project is waiting until a minimum of new changes are made before doing so.
 
-#. Download the software package (opendcs-#.#.#.tar or opendcs-#.#.#.zip).
-#. Unzip the contents.
-#. Configure OpenDCS.
+The latest version can be build locally with `./gradlew installDist`
+ (`gradlew.bat installDist` on windows) and the `install/build/install/opendcs`
+ directory copied to an appropriate location.
+
+If you are familiar with the 6.8, or 7.x desktop UI, that has been removed 
+except for the LRGS RtStat application. A desktop variant will be created.
+
+The simplest way to get started with OpenDCS 8.x is with the docker-compose.yml
+file in this repository. 
+
+.. code-block::bash
+
+   git clone https://github.com/opendcs/opendcs.git
+   cd opendcs
+   docker compose up -d
+
+This will build the application the first time and start the containers.
+The web UI will accept a default user name and password of "test_user/test_password".
+
+.. WARNING::
+
+   This is **NOT** suitable for production deployments.
+
+   We are still working on improving initial setup and will provide
+   appropriate guidance for production setups when that is further along.
 
 What do I need installed before getting started with OpenDCS?
 =============================================================
 
-Prior to installing OpenDCS, java 1.8 or a later version must be
-installed.  
+Prior to installing OpenDCS, java 21 must be
+installed. NOTE: OpenDCS *SHOULD* work with java greater than 21.
+However, due to limitation with required testing libraries we cannot
+run our test with them at this time.
 
 For windows users, check if java is installed and check if java is 
 in the user environment path (or system environment path).
