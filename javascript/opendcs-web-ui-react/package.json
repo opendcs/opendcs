@@ -43,7 +43,7 @@
     "datatables.net-responsive-bs5": "^3.0.7",
     "datatables.net-rowreorder": "^1.5.1",
     "highlight.js": "^11.11.1",
-    "i18next": "^25.7.4",
+    "i18next": "^26.3.4",
     "i18next-browser-languagedetector": "^8.2.0",
     "i18next-http-backend": "^4.0.4",
     "@tanstack/react-query": "^5.62.0",
@@ -55,7 +55,7 @@
     "react-bootstrap-icons": "^1.11.6",
     "react-dom": "^19.2.3",
     "react-i18next": "^16.5.1",
-    "react-router-dom": "^7.11.0"
+    "react-router-dom": "^7.18.4"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "^5.6.0",
@@ -80,7 +80,7 @@
     "eslint-plugin-react-refresh": "0.4.26",
     "eslint-plugin-sonarjs": "^4.0.3",
     "eslint-plugin-storybook": "^10.6.5",
-    "fast-xml-parser": "^5.3.6",
+    "fast-xml-parser": "^5.12.0",
     "globals": "^16.5.0",
     "husky": "^9.1.7",
     "lint-staged": "^16.2.7",
