@@ -1859,7 +1859,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			// Process the real-time records collected above.
 			for(var entry: taskListEntries)
 			{
-				log.trace("Processing {}", entry);
+				//log.trace("Processing {}", entry);
 				processTasklistEntry(entry, dataCollection, rrhandle, badRecs, applicationId);
 			}
 
@@ -1910,7 +1910,6 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			
 
 			var message = jsonMapper.readValue(rs.getString("message"), new TypeReference<Map<String, Object>>() {});
-			log.info("got {}", message);
 			return new OpenDcsTsEntry(recNum, loadingApplicationId, dataSource, time, failTime, message);
 		}
 		catch (JsonProcessingException ex)
