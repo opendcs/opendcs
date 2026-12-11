@@ -28,6 +28,8 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import decodes.sql.DbKey;
 import decodes.tsdb.alarm.AlarmLimitSet;
@@ -66,12 +68,23 @@ public class ComputationApp extends TsdbAppTemplate
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
 	// wait 30 seconds between runs by default. Drastically reduces system load
 	// especially with multiple instances pointing to a single database.
-	private static final long COMP_RUN_WAIT_TIME =
-		Long.parseLong(System.getProperty("opendcs.computations.getNew.interval.milliseconds", "30000"));
+	private static final long COMP_RUN_WAIT_TIME;
 	// maximum number of records to take at a time from the task list.
 	private static final int COMP_RUN_MAX_TAKE =
 		Integer.parseInt(System.getProperty("opendcs.computations.getNew.maxTake", "20000"));
 	private static final int COMP_RUN_BATCH_RELEASE_SIZE;
+
+	// We want to allow setting by environment to make it easier in containers.
+	static
+	{
+		String tmp = System.getenv("COMP_RUN_WAIT_WAIT");
+		if (tmp == null)
+		{
+			tmp = System.getProperty("opendcs.computations.getNew.interval.milliseconds", "5000");
+		}
+		COMP_RUN_WAIT_TIME = Long.parseLong(tmp);
+		log.trace("Default comp run wait time is {}", COMP_RUN_WAIT_TIME);
+	}
 
 	static
 	{
@@ -102,6 +115,8 @@ public class ComputationApp extends TsdbAppTemplate
 	private int compsTried = 0;
 	private int compErrors = 0;
 
+	private final ExecutorService executor = Executors.newFixedThreadPool(3); // arbitrary number at this time.
+
 	private BooleanToken regressionTestModeArg = new BooleanToken("T", "Regression Test Mode",
 		"", TokenOptions.optSwitch, false);
 	private StringToken officeIdArg = new StringToken(
@@ -115,6 +130,8 @@ public class ComputationApp extends TsdbAppTemplate
 
 	private static ComputationApp _instance = null;
 	public static ComputationApp instance() { return _instance; }
+
+	private long compRunWaitTime = COMP_RUN_WAIT_TIME;
 
 	private PropertySpec[] myProps =
 	{
@@ -156,8 +173,10 @@ public class ComputationApp extends TsdbAppTemplate
 			+ "(-1 to disable resend)"),
 		new PropertySpec("notifyMaxAgeDays", PropertySpec.INT, "(default=30) "
 			+ "Do not send email notifications for data older than this."),
-		new PropertySpec("compRunWaitTime", PropertySpec.INT,"(default=1000"
-			+ "Amount of time (in milliseconds) when Idle to wait before checking for new data"
+		new PropertySpec("compRunWaitTime", PropertySpec.INT,"""
+			(default=30000). Amount of time (in milliseconds) when Idle to wait before checking for new data.
+			Can be set in environment COMP_RUN_WAIT_TIME, or as a computationProperty
+			"""
 		)
 
 
@@ -360,7 +379,9 @@ public class ComputationApp extends TsdbAppTemplate
 					}
 					// In Regression Test Mode, exit after 5 sec of idle
 					if (!dataCollection.isEmpty())
+					{
 						lastDataTime = System.currentTimeMillis();
+					}
 					else if (regressionTestModeArg.getValue()
 					 && System.currentTimeMillis() - lastDataTime > 10000L)
 					{
@@ -373,10 +394,12 @@ public class ComputationApp extends TsdbAppTemplate
 					if (!dataCollection.isEmpty())
 					{
 						action = "Resolving computations";
+						log.trace(action);
 						DbComputation[] comps = resolver.resolve(dataCollection);
 
 						action = "Applying computations";
-						try (ComputationExecution execution = new ComputationExecution(db))
+						log.trace("Applying {} computations", comps.length);
+						try (ComputationExecution execution = new ComputationExecution(db, executor))
 						{
 							ComputationExecution.CompResults results = execution.execute(List.of(comps), dataCollection,
 							dc ->
@@ -418,8 +441,8 @@ public class ComputationApp extends TsdbAppTemplate
 					}
 					else // MJM 6.4 RC08 Only sleep if data was empty.
 					{
-						log.info("No data was processed, waiting {} ms to check again.", COMP_RUN_WAIT_TIME);
-						try { Thread.sleep(COMP_RUN_WAIT_TIME); }
+						log.info("No data was processed, waiting {} ms to check again.", compRunWaitTime);
+						try { Thread.sleep(compRunWaitTime); }
 						catch(InterruptedException ex) {}
 					}
 

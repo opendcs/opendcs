@@ -34,4 +34,9 @@ public @interface TsdbAppRequired
      * @return
      */
     String appName();
+    /**
+     * Additional cli args this needs
+     * @return
+     */
+    String[] args() default {};
 }

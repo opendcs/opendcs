@@ -444,7 +444,7 @@ public class TsImporter
                 }
                 catch(DbIoException | BadTimeSeriesException ex)
                 {
-                    log.warn("Cannot save time series '{}': {}", tsid, ex.getMessage());
+                    log.atWarn().setCause(ex).log("Cannot save time series '{}'", tsid);
                 }
             }
         }
