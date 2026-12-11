@@ -93,6 +93,7 @@ services:
       - DATABASE_PASSWORD=app_pass
       - KEYGENERATOR=decodes.sql.SequenceKeyGenerator
       - DATATYPE_STANDARD=CWMS
+      - COMP_RUN_WAIT_TIME=1000
     depends_on:
       api:
         required: true

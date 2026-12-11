@@ -1819,7 +1819,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		{
 			// DATE_TIME_LOADED is BIGINT epoch millis (see V6.8__opendcs.sql),
 			// so compare against an epoch-ms cutoff rather than SYSDATE/CURRENT_TIMESTAMP.
-			long cutoffMs = System.currentTimeMillis() - (tasklistDebounceSeconds * 1000L);
+			var cutoffMs = Instant.ofEpochMilli(System.currentTimeMillis() - (tasklistDebounceSeconds * 1000L));
 			debounceClause = " and a.DATE_TIME_LOADED <= ?";
 			args.add(cutoffMs);
 		}
@@ -1829,9 +1829,10 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			select a.RECORD_NUM, a.loading_application_id, a.source_id, a.time_loaded, a.fail_time, a.message%s
 			from CP_COMP_TASKLIST a 
 			where a.LOADING_APPLICATION_ID = ?
-			order by record_num asc
+			%s
+			order by time_loaded asc
 			fetch next ? rows only
-		""", db.isOracle() ? "" : "::text");
+		""", db.isOracle() ? "" : "::text", debounceClause);
 		
 		args.add(applicationId);
 		args.add(maxTake);

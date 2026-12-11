@@ -34,7 +34,6 @@ import opendcs.dao.DaoBase;
 })
 @ComputationConfigurationRequired({"shared/loading-apps.xml"})
 @EnableIfTsDb({"OpenDCS-Postgres", "OpenDCS-Oracle"})
-@Disabled("TODO: bring back")
 final class TasklistDebounceTestIT extends AppTestBase
 {
     @ConfiguredField
