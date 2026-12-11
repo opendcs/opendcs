@@ -798,10 +798,10 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 					}
 					log.trace("binding for insert {}", tv2write);
 					ArrayList<Object> binds = new ArrayList<>();
-					binds.add(ts.getSDI());
+					binds.add(ctsid.getKey());
 					binds.add(tv2write.getTime());
 					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
-					binds.add(tv2write.getFlags());
+					binds.add(tv2write.getFlags() & ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP));
 					DbKey sourceId = tv2write.getSourceId();
 					sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
 					log.info("using source id {}", sourceId);
@@ -816,13 +816,13 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 					log.trace("binding for update {}", tv2write);
 					ArrayList<Object> binds = new ArrayList<>();
 					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
-					binds.add(tv2write.getFlags());
+					binds.add(tv2write.getFlags() & ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP));
 					DbKey sourceId = tv2write.getSourceId();
 					sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
 					log.info("using source id {}", sourceId);
 					binds.add(sourceId);
 					binds.add(now);
-					binds.add(ts.getSDI());
+					binds.add(ctsid.getKey());
 					binds.add(tv2write.getTime());
 					numUpdated.incrementAndGet();
 					return binds.toArray(new Object[0]);
@@ -1022,7 +1022,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 				try
 				{
-					dao.doModify("delete from cp_comp_tasklist where ts_id = ?", ctsid.getKey());
+					dao.doModify("delete from cp_comp_tasklist where (message ->> 'ts_id')::bigint = ?", ctsid.getKey());
 				}
 				catch (Exception ex)
 				{
