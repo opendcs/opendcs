@@ -17,7 +17,7 @@ create table cp_comp_tasklist(
     --     "ts_id": 1,
     --     "begin": "2026-12...",
     --     "end": "2026-12...",
-    --     "deleteFlag": false
+    --     "delete": false
     -- }
 );
 
@@ -36,7 +36,6 @@ declare
   i int;
   tbl_name varchar(4);
 begin
-  
   for i in 1..${NUM_TS_TABLES}
   loop
     tbl_name := to_char(i,'fm0000');

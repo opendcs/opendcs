@@ -21,9 +21,12 @@ import ilex.var.TimedVariable;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.text.NumberFormat;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collection;
@@ -1022,7 +1025,14 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 				try
 				{
-					dao.doModify("delete from cp_comp_tasklist where (message ->> 'ts_id')::bigint = ?", ctsid.getKey());
+					if (db.isOracle())
+					{
+						dao.doModify("delete from cp_comp_tasklist where message like '%' || ? || '%'", ctsid.getKey());
+					}
+					else
+					{
+						dao.doModify("delete from cp_comp_tasklist where (message ->> 'ts_id')::bigint = ?", ctsid.getKey());
+					}
 				}
 				catch (Exception ex)
 				{
@@ -1808,7 +1818,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		//		+ "'dd-mon-yyyy hh24:mi:ss') >= 1/24)";
 
 		
-		String what = "Preparing min statement query";
+		String what = "Preparing query";
 		// String failTimeClause = "";
 		// if (DecodesSettings.instance().retryFailedComputations)
 		// 	failTimeClause = " and (a.FAIL_TIME is null OR "
@@ -1817,11 +1827,11 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		ArrayList<Object> args = new ArrayList<>();
 		if (tasklistDebounceSeconds > 0)
 		{
-			// DATE_TIME_LOADED is BIGINT epoch millis (see V6.8__opendcs.sql),
+			// TIME_LOADED is timestamp epoch millis (see V6.8__opendcs.sql),
 			// so compare against an epoch-ms cutoff rather than SYSDATE/CURRENT_TIMESTAMP.
 			var cutoffMs = Instant.ofEpochMilli(System.currentTimeMillis() - (tasklistDebounceSeconds * 1000L));
-			debounceClause = " and a.DATE_TIME_LOADED <= ?";
-			args.add(cutoffMs);
+			debounceClause = " and a.time_loaded <= ?";
+			args.add(cutoffMs.atOffset(ZoneOffset.UTC));
 		}
 
 		// 2nd query gets tasklist recs within record_num range.
