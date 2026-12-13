@@ -1829,8 +1829,8 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		{
 			// TIME_LOADED is timestamp epoch millis (see V6.8__opendcs.sql),
 			// so compare against an epoch-ms cutoff rather than SYSDATE/CURRENT_TIMESTAMP.
-			var cutoffMs = Instant.ofEpochMilli(System.currentTimeMillis() - (tasklistDebounceSeconds * 1000L));
-			debounceClause = " and a.time_loaded <= ?";
+			var cutoffMs = Instant.now().minusSeconds(tasklistDebounceSeconds);
+			debounceClause = " and a.time_loaded <= ? ";
 			args.add(cutoffMs.atOffset(ZoneOffset.UTC));
 		}
 
@@ -1844,7 +1844,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 			fetch next ? rows only
 		""", db.isOracle() ? "" : "::text", debounceClause);
 		
-		args.add(applicationId);
+		args.add(0, applicationId); // because of ther debounce clause we need ro make sure this is first
 		args.add(maxTake);
 
 		final ArrayList<OpenDcsTsEntry> taskListEntries = new ArrayList<>();

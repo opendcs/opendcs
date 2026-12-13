@@ -548,7 +548,8 @@ public class DaoBase implements DaiBase
             }
             else if (param instanceof OffsetDateTime odt)
             {
-                stmt.setObject(index, odt);
+                log.info("setting offset dt {}", odt);
+                stmt.setObject(index, odt, Types.TIMESTAMP_WITH_TIMEZONE);
             }
             else if (param instanceof Instant p)
             {
