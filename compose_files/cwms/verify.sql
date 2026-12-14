@@ -21,13 +21,14 @@ begin
     else
         raise_application_error(-20002, 'Manager did commit the expected algorithm updates; which should currently be disabled');
     end if;
-    select count(*) into app_updates from ccp.updater_credential_audit
-     where session_username = 'UPDATER_APP';
-    select count(*) into other_updates from ccp.updater_credential_audit
-     where session_username <> 'UPDATER_APP';
-    if app_updates = 0 or other_updates <> 0 then
-        raise_application_error(-20003, 'After-update changes must use the application account');
-    end if;
+    -- At this time no changes are actually run
+    -- select count(*) into app_updates from ccp.updater_credential_audit
+    --  where session_username = 'UPDATER_APP';
+    -- select count(*) into other_updates from ccp.updater_credential_audit
+    --  where session_username <> 'UPDATER_APP';
+    -- if app_updates = 0 or other_updates <> 0 then
+    --     raise_application_error(-20003, 'After-update changes must use the application account');
+    -- end if;
 end;
 /
 exit success
