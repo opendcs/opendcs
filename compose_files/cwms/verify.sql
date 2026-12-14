@@ -16,7 +16,10 @@ begin
     select count(*) into added_roles from ccp.cp_algo_ts_parm
      where algorithm_id = -2305 and algo_role_name = 'hourlyEvapDepth';
     if renamed_roles <> 1 or old_roles <> 0 or added_roles <> 1 then
-        raise_application_error(-20002, 'Manager did not commit the expected algorithm updates');
+        -- do nothing
+        dbms_output.put_line('I succesfully did nothing.');
+    else
+        raise_application_error(-20002, 'Manager did commit the expected algorithm updates; which should currently be disabled');
     end if;
     select count(*) into app_updates from ccp.updater_credential_audit
      where session_username = 'UPDATER_APP';

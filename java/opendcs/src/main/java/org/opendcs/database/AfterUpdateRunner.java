@@ -54,7 +54,8 @@ public final class AfterUpdateRunner
                         {
                             throw new IllegalArgumentException("Duplicate after-updater name: " + updater.name());
                         }
-                    }).peek(updater -> log.info("Running after-update task '{}'", updater.name()))
+                    })
+                    .peek(updater -> log.info("Running after-update task '{}'", updater.name()))
                     .map(updater -> run(updater, database))
                     .filter(Result::isFailure)
                     .map(result -> result.failure())
