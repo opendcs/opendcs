@@ -726,7 +726,7 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
 		AtomicInteger numNew = new AtomicInteger(0);
 		AtomicInteger numUpdated = new AtomicInteger(0);
-		int numDeleted = 0;
+		AtomicInteger numDeleted = new AtomicInteger(0);
 		AtomicInteger numProtected = new AtomicInteger(0);
 		int numNoOverwrite = 0;
 		int numErrors = 0;
@@ -737,7 +737,9 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		{
 			TimedVariable tv = ts.sampleAt(i);
 			if (VarFlags.mustWrite(tv) || VarFlags.mustDelete(tv))
+			{
 				times.add(tv.getTime());
+			}
 		}
 		if (times.size() == 0)
 		{
@@ -772,157 +774,101 @@ public class OpenTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 		final var updateQuery = String.format("""
 			update %s set ts_value = ?, flags = ?, source_id = ?, data_entry_time = ? where ts_id = ? and sample_time = ?
 			""", tableName);
-				
+		final var deleteQuery = String.format("""
+			 delete from %s where ts_id = ? and sample_time = ?
+			""", tableName);
 		log.trace("Executing {} as batch of size 500 per", insertQuery);
 		final ArrayList<TimedVariable> toUpdate = new ArrayList<>();
 		try
 		{
-		this.inTransaction(dao -> {
-			try
+			this.inTransaction(dao ->
 			{
-				dao.doModifyBatch(insertQuery, tv2write ->
+				try
 				{
-					if (tv2write == null || !VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write))
+					dao.doModifyBatch(insertQuery, tv2write ->
 					{
-						return null;
-					}
-					var dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
-					if (dbTv != null && (dbTv.getFlags() & CwmsFlags.PROTECTED) != 0)
-					{
-						log.warn("DB Value for {} at time {} is protected. Cannot modify!",
-								tsid.getUniqueString(), dbTv.getTime());
-						numProtected.incrementAndGet();
-						return null;
-					}
-					else if (dbTv != null)
-					{
-						toUpdate.add(tv2write);
-						return null;
-					}
-					log.trace("binding for insert {}", tv2write);
-					ArrayList<Object> binds = new ArrayList<>();
-					binds.add(ctsid.getKey());
-					binds.add(tv2write.getTime());
-					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
-					binds.add(tv2write.getFlags() & ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP));
-					DbKey sourceId = tv2write.getSourceId();
-					sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
-					log.info("using source id {}", sourceId);
-					binds.add(sourceId);
-					binds.add(now);
-					numNew.incrementAndGet();
-					return binds.toArray(new Object[0]);
-				}, ts.getAll(), 500);
+						if (tv2write == null || !VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write))
+						{
+							return null;
+						}
+						var dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
+						if (dbTv != null && (dbTv.getFlags() & CwmsFlags.PROTECTED) != 0)
+						{
+							log.warn("DB Value for {} at time {} is protected. Cannot modify!",
+									tsid.getUniqueString(), dbTv.getTime());
+							numProtected.incrementAndGet();
+							return null;
+						}
+						else if (dbTv != null)
+						{
+							toUpdate.add(tv2write);
+							return null;
+						}
+						log.trace("binding for insert {}", tv2write);
+						ArrayList<Object> binds = new ArrayList<>();
+						binds.add(ctsid.getKey());
+						binds.add(tv2write.getTime());
+						binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
+						binds.add(tv2write.getFlags() & ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP));
+						DbKey sourceId = tv2write.getSourceId();
+						sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
+						log.info("using source id {}", sourceId);
+						binds.add(sourceId);
+						binds.add(now);
+						numNew.incrementAndGet();
+						return binds.toArray(new Object[0]);
+					}, ts.getAll(), 500);
 
-				dao.doModifyBatch(updateQuery, tv2write ->
+					dao.doModifyBatch(updateQuery, tv2write ->
+					{
+						if (VarFlags.isNoOverwrite(tv2write))
+						{
+							return null;
+						}
+						log.trace("binding for update {}", tv2write);
+						ArrayList<Object> binds = new ArrayList<>();
+						binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
+						binds.add(tv2write.getFlags() & ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP));
+						DbKey sourceId = tv2write.getSourceId();
+						sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
+						log.info("using source id {}", sourceId);
+						binds.add(sourceId);
+						binds.add(now);
+						binds.add(ctsid.getKey());
+						binds.add(tv2write.getTime());
+						numUpdated.incrementAndGet();
+						return binds.toArray(new Object[0]);
+					},
+					toUpdate,
+					500
+					);
+
+					dao.doModifyBatch(deleteQuery, tv2write ->
+						{
+							
+							if (!VarFlags.mustDelete(tv2write) || VarFlags.isNoOverwrite(tv2write))
+							{
+								return null;
+							}
+							log.trace("binding for delete {}", tv2write);
+							numDeleted.getAndIncrement();
+							ArrayList<Object> binds = new ArrayList<>();
+							binds.add(ctsid.getKey());
+							binds.add(tv2write.getTime());
+							return binds.toArray(new Object[0]);
+						}, ts.getAll(), 500
+					);
+				}
+				catch (SQLException ex)
 				{
-					log.trace("binding for update {}", tv2write);
-					ArrayList<Object> binds = new ArrayList<>();
-					binds.add(ctsid.getStorageType() == 'N' ? tv2write.tryGetDoubleValue() : tv2write.getStringValue());
-					binds.add(tv2write.getFlags() & ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP));
-					DbKey sourceId = tv2write.getSourceId();
-					sourceId = DbKey.isNull(sourceId) ? daoSourceId : sourceId;
-					log.info("using source id {}", sourceId);
-					binds.add(sourceId);
-					binds.add(now);
-					binds.add(ctsid.getKey());
-					binds.add(tv2write.getTime());
-					numUpdated.incrementAndGet();
-					return binds.toArray(new Object[0]);
-				},
-				toUpdate,
-				500
-				);
-			}
-			catch (SQLException ex)
-			{
-				throw new DbIoException("Unable to save time series values.", ex);
-			}
-		});
+					throw new DbIoException("Unable to save time series values.", ex);
+				}
+			});
 		}
 		catch (Exception ex)
 		{
 			throw new DbIoException("Unable to save times series values", ex);
-		}
-
-		// for (int idx = 0; idx < ts.size(); idx++)
-		// {
-		// 	TimedVariable tv2write = ts.sampleAt(idx);
-		// 	if (!(VarFlags.mustWrite(tv2write) || VarFlags.mustDelete(tv2write)))
-		// 		continue;
-
-		// 	DbKey tvSourceId = tv2write.getSourceId();
-		// 	if (DbKey.isNull(tvSourceId))
-		// 		tvSourceId = daoSourceId;
-
-		// 	TimedVariable dbTv = alreadyInDb.findWithin(tv2write.getTime(), 5);
-
-		// 	String q = "";
-		// 	try
-		// 	{
-		// 		if (dbTv == null)
-		// 		{
-		// 			if (VarFlags.mustWrite(tv2write))
-		// 			{
-		// 				// New value!
-		// 				int flags = tv2write.getFlags()
-		// 					& ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP);
-		// 				q = "insert into "
-		// 					+ tableName + "(TS_ID, SAMPLE_TIME, TS_VALUE, FLAGS, SOURCE_ID, DATA_ENTRY_TIME) "
-		// 					+ " values("
-		// 					+ tsid.getKey()
-		// 					+ ", " + db.sqlDate(tv2write.getTime())
-		// 					+ ", " + (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
-		// 					          : sqlString(tv2write.getStringValue()))
-		// 					+ ", " + flags
-		// 					+ ", " + tvSourceId
-		// 					+ ", " + db.sqlDate(now) + ")";
-		// 				doModify(q);
-		// 				numNew++;
-		// 			}
-		// 			// else if mustDelete do nothing. There is no DB value.
-		// 		}
-		// 		else if (!VarFlags.isNoOverwrite(tv2write))
-		// 			// There is a db value and it is unprotected
-		// 			// Also, the NO_OVERWRITE bit means only write if it's new.
-		// 		{
-		// 			int flags = tv2write.getFlags()
-		// 				& ~(CwmsFlags.RESERVED_4_VAR | CwmsFlags.RESERVED_4_COMP);
-		// 			if (VarFlags.mustWrite(tv2write))
-		// 			{
-		// 				q = "update " + tableName + " set  ts_value = "
-		// 					+ (ctsid.getStorageType() == 'N' ? tv2write.getDoubleValue()
-		// 						: sqlString(tv2write.getStringValue()))
-		// 					+ ", flags = " + flags
-		// 					+ ", source_id = " + tvSourceId
-		// 					+ ", data_entry_time = " + db.sqlDate(now)
-		// 					+ " where ts_id = " + tsid.getKey()
-		// 					+ " and sample_time = " + db.sqlDate(dbTv.getTime());
-		// 				doModify(q);
-		// 				numUpdated++;
-		// 			}
-		// 			else if (VarFlags.mustDelete(tv2write))
-		// 			{
-		// 				q = "delete from " + tableName
-		// 					+ " where ts_id = " + tsid.getKey()
-		// 					+ " and sample_time = " + db.sqlDate(dbTv.getTime());
-		// 				doModify(q);
-		// 				numDeleted++;
-		// 			}
-		// 		}
-		// 		else
-		// 			numNoOverwrite++;
-		// 	}
-		// 	catch(NoConversionException ex)
-		// 	{
-		// 		log.atWarn().setCause(ex).log("Cannot convert {} to number to store in database: ", tv2write);
-		// 	}
-		// 	catch(DbIoException ex)
-		// 	{
-		// 		log.atWarn().setCause(ex).log("Error in query '{}'", q);
-		// 		numErrors++;
-		// 	}
-		// }
+		}		
 
 		log.trace("saveTimeSeries: New={}, updated={}, deleted={}, protected={}, noOverwrite={}, errors={}",
 				  numNew, numUpdated, numDeleted, numProtected, numNoOverwrite, numErrors);
