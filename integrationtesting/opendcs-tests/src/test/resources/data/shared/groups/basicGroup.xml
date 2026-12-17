@@ -6,6 +6,7 @@
     <DataType Standard="CWMS" code="Precip-Cum"/>
     <Member type="Duration" value="0"/>
     <Member type="ParamType" value="Inst"/>
+    <Member type="Version" value="group-ts"/>
     <!--<TimeSeries>Unique String</TimeSeries>
     <SiteName>Unique Site name</SiteName>
     <SubGroup combine="add">Group to add</SubGroup>
