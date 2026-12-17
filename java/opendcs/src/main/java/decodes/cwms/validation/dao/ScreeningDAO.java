@@ -23,16 +23,14 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Struct;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Calendar;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
-import java.io.PrintStream;
 import java.math.BigDecimal;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
+import org.opendcs.utils.sql.SqlArrayResources;
 
 import decodes.cwms.CwmsTimeSeriesDb;
 import decodes.cwms.validation.AbsCheck;
@@ -52,15 +50,9 @@ import opendcs.dao.DaoBase;
 import opendcs.dao.DatabaseConnectionOwner;
 import opendcs.dao.DbObjectCache;
 import oracle.jdbc.OracleConnection;
-import usace.cwms.db.dao.ifc.vt.CwmsDbVt;
-import usace.cwms.db.dao.ifc.vt.ScreenCritType;
-import usace.cwms.db.dao.ifc.vt.ScreenDurMagType;
-import usace.cwms.db.dao.ifc.vt.ScreeningControlT;
-import usace.cwms.db.dao.util.services.CwmsDbServiceLookup;
 
 /**
- * This DAO translates between normal Java types and the Oracle-specific types
- * used by the JPub-Generated CwmsScreeningDbIo module.
+ * Translates between screening objects and Oracle SQL types.
  */
 public class ScreeningDAO extends DaoBase implements ScreeningDAI
 {
@@ -94,20 +86,10 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     public static final String durMagColumns = "SCREENING_CODE, SEASON_START_DAY, SEASON_START_MONTH, "
         + "DUR_MAG_DURATION_ID, REJECT_LO, REJECT_HI, QUESTION_LO, QUESTION_HI";
 
-    private CwmsDbVt csdbio = null;
-
     public ScreeningDAO(DatabaseConnectionOwner tsdb)
         throws DbIoException
     {
         super(tsdb, module);
-        try(Connection conn = getConnection())
-        {
-            csdbio = CwmsDbServiceLookup.buildCwmsDb(CwmsDbVt.class, conn);
-        }
-        catch(Exception ex)
-        {
-            throw new DbIoException("Cannot create Cwms:ScreeningDAO",ex);
-        }
     }
 
     @Override
@@ -120,7 +102,7 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
         if (DbKey.isNull(screening.getScreeningCode()))
             screening.setScreeningCode(getKeyForId(screening.getScreeningName()));
 
-        try(Connection conn = getConnection();)
+        try(Connection conn = getConnection())
         {
             String officeId = ((CwmsTimeSeriesDb)db).getDbOfficeId();
             String P_SCREENING_ID = screening.getScreeningName();
@@ -140,7 +122,7 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
                 log.info("Creating screening '{}' param={}, paramType={}, dur={}, officeId={}",
                          screening.getScreeningName(), screening.getParamId(), screening.getParamTypeId(),
                          screening.getDurationId(), officeId);
-                csdbio.createScreeningId(conn,
+                executeProcedure(conn, "{call cwms_vt.create_screening_id(?,?,?,?,?,?)}",
                     P_SCREENING_ID, P_SCREENING_ID_DESC, P_PARAMETER_ID,
                     P_PARAMETER_TYPE_ID, P_DURATION_ID, P_DB_OFFICE_ID);
 
@@ -155,11 +137,9 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
             {
                 log.info("Screening already exists with key={}, updating description",
                          screening.getScreeningCode());
-                csdbio.updateScreeningIdDesc(conn,
-                    P_SCREENING_ID, P_SCREENING_ID_DESC, P_DB_OFFICE_ID);
+                updateDescription(conn, P_SCREENING_ID, P_SCREENING_ID_DESC, P_DB_OFFICE_ID);
             }
 
-            // Translate the CCP's array list of ScreeningCriteria into an Oracle ScreenCritArray
             ArrayList<ScreeningCriteria> cpCriteriaArray = screening.getCriteriaSeasons();
             if (cpCriteriaArray.size() == 0)
             {
@@ -167,96 +147,7 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
                 return; // No criteria to write
             }
 
-            ScreenCritType oracleScreenCrit[] = new ScreenCritType[cpCriteriaArray.size()];
-            for(int critIdx = 0; critIdx < cpCriteriaArray.size(); critIdx++)
-            {
-                ScreeningCriteria cpCrit = cpCriteriaArray.get(critIdx);
-
-                ArrayList<DurCheckPeriod> cpDurCheckPeriods = cpCrit.getDurCheckPeriods();
-                HashMap<String, ScreenDurMagType> season_oracleDurMag = new HashMap<String, ScreenDurMagType>();
-
-                for(int durIdx = 0; durIdx < cpDurCheckPeriods.size(); durIdx++)
-                {
-                    DurCheckPeriod cpDCP = cpDurCheckPeriods.get(durIdx);
-
-                    ScreenDurMagType oracleDurMagType = season_oracleDurMag.get(cpDCP.getDuration());
-                    if (oracleDurMagType == null)
-                    {
-                        oracleDurMagType = new ScreenDurMagType();
-                        oracleDurMagType.setDurationId(cpDCP.getDuration());
-                        season_oracleDurMag.put(cpDCP.getDuration(), oracleDurMagType);
-                    }
-                    if (cpDCP.getFlag() == 'Q')
-                    {
-                        oracleDurMagType.setQuestionLo(BigDecimal.valueOf(cpDCP.getLow()));
-                        oracleDurMagType.setQuestionHi(BigDecimal.valueOf(cpDCP.getHigh()));
-                    }
-                    else if (cpDCP.getFlag() == 'R')
-                    {
-                        oracleDurMagType.setRejectLo(BigDecimal.valueOf(cpDCP.getLow()));
-                        oracleDurMagType.setRejectHi(BigDecimal.valueOf(cpDCP.getHigh()));
-                    }
-                }
-
-                ScreenDurMagType oracleDurMagTypeArray[] = new ScreenDurMagType[season_oracleDurMag.size()];
-                season_oracleDurMag.values().toArray(oracleDurMagTypeArray);
-
-                AbsCheck qAbsCheck = cpCrit.getAbsCheckFor('Q');
-                AbsCheck rAbsCheck = cpCrit.getAbsCheckFor('R');
-                RocPerHourCheck qRocCheck = cpCrit.getRocCheckFor('Q');
-                RocPerHourCheck rRocCheck = cpCrit.getRocCheckFor('R');
-                ConstCheck qConstCheck = cpCrit.getConstCheckFor('Q');
-                ConstCheck rConstCheck = cpCrit.getConstCheckFor('R');
-
-                int startDay = cpCrit.getSeasonStart() == null ? 0 : cpCrit.getSeasonStart().get(Calendar.DAY_OF_MONTH);
-                int startMonth = cpCrit.getSeasonStart() == null ? 0 : (cpCrit.getSeasonStart().get(Calendar.MONTH)+1);
-                log.info("Preparing crit with season {}/{}", startMonth, startDay);
-
-                oracleScreenCrit[critIdx] = new ScreenCritType(
-                    BigDecimal.valueOf(startDay),
-                    BigDecimal.valueOf(startMonth),
-                    rAbsCheck == null ? null : rAbsCheck.getLow() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(rAbsCheck.getLow()),
-                    rAbsCheck == null ? null : rAbsCheck.getHigh() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(rAbsCheck.getHigh()),
-                    qAbsCheck == null ? null : qAbsCheck.getLow() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(qAbsCheck.getLow()),
-                    qAbsCheck == null ? null : qAbsCheck.getHigh() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(qAbsCheck.getHigh()),
-                    rRocCheck == null ? null : rRocCheck.getRise() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(rRocCheck.getRise()),
-                    rRocCheck == null ? null : rRocCheck.getFall() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(rRocCheck.getFall()),
-                    qRocCheck == null ? null : qRocCheck.getRise() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(qRocCheck.getRise()),
-                    qRocCheck == null ? null : qRocCheck.getFall() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(qRocCheck.getFall()),
-
-                    rConstCheck == null ? null : rConstCheck.getDuration(),
-                    rConstCheck == null ? null : BigDecimal.valueOf(rConstCheck.getMinToCheck()),
-                    rConstCheck == null ? null : BigDecimal.valueOf(rConstCheck.getTolerance()),
-                    rConstCheck == null ? null : BigDecimal.valueOf(rConstCheck.getAllowedMissing()),
-
-                    qConstCheck == null ? null : qConstCheck.getDuration(),
-                    qConstCheck == null ? null : BigDecimal.valueOf(qConstCheck.getMinToCheck()),
-                    qConstCheck == null ? null : BigDecimal.valueOf(qConstCheck.getTolerance()),
-                    qConstCheck == null ? null : BigDecimal.valueOf(qConstCheck.getAllowedMissing()),
-
-                    cpCrit.getEstimateExpression(),
-                    Arrays.asList(oracleDurMagTypeArray)
-                );
-            }
-
-            List<ScreenCritType> oracleScreenCritArray = Arrays.asList(oracleScreenCrit);
-
-            ScreeningControlT screenControlType = new ScreeningControlT(
-                screening.isRocActive() ? "T" : "F",
-                screening.isRangeActive() ? "T" : "F",
-                screening.isConstActive() ? "T" : "F",
-                screening.isDurMagActive() ? "T" : "F");
-
-            log.info("Calling storeScreeningCriteria with {} seasons.", oracleScreenCrit.length);
-            csdbio.storeScreeningCriteria(conn,
-                P_SCREENING_ID,
-                oracleScreenCritArray,
-                "1Hour",
-                screenControlType,
-                "DELETE INSERT",
-                true,
-                P_DB_OFFICE_ID,
-                screening.getCheckUnitsAbbr());
+            storeCriteria(conn, screening);
         }
         catch(SQLException ex)
         {
@@ -270,15 +161,11 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     public void deleteScreening(Screening screening)
         throws DbIoException
     {
-        try (Connection conn = getConnection();)
+        try (Connection conn = getConnection())
         {
-            csdbio.deleteScreeningId(conn,
-                screening.getScreeningName(),
-                screening.getParamId(),
-                screening.getParamTypeId(),
-                screening.getDurationId(),
-                true,
-                ((CwmsTimeSeriesDb)db).getDbOfficeId());
+            executeProcedure(conn, "{call cwms_vt.delete_screening_id(?,?,?,?,?,?)}",
+                screening.getScreeningName(), screening.getParamId(), screening.getParamTypeId(),
+                screening.getDurationId(), "T", ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
         catch (SQLException ex)
         {
@@ -720,12 +607,13 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     public DbKey getKeyForId(String screeningId)
         throws DbIoException
     {
-        try (Connection conn = getConnection();)
+        try
         {
-            String P_SCREENING_ID = screeningId;
-            long P_DB_OFFICE_CODE = ((CwmsTimeSeriesDb)db).getDbOfficeCode().getValue();
-            BigDecimal O_RET = csdbio.getScreeningCode(conn, P_SCREENING_ID, (double)P_DB_OFFICE_CODE);
-            return O_RET == null ? DbKey.NullKey : DbKey.createDbKey(O_RET.longValue());
+            long officeCode = ((CwmsTimeSeriesDb)db).getDbOfficeCode().getValue();
+            BigDecimal screeningCode = getSingleResult(
+                "select cwms_vt.get_screening_code(?,?) from dual",
+                rs -> rs.getBigDecimal(1), screeningId, officeCode);
+            return screeningCode == null ? DbKey.NullKey : DbKey.createDbKey(screeningCode.longValue());
         }
         catch (SQLException ex)
         {
@@ -842,10 +730,11 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
         // However, the database now fails if a value isn't set due to changes with the format_lrts_input
         //
         try (Connection conn = getConnection();
+             var arrays = new SqlArrayResources();
              var assignTs = conn.prepareCall("{call cwms_vt.assign_screening_id(?,?,?)}"))
         {
             assignTs.setString(1, screening.getScreeningName());
-            assignTs.setArray(2, createAssignmentArray(conn, tsid, active));
+            assignTs.setArray(2, arrays.add(createAssignmentArray(conn, tsid, active)));
             assignTs.setString(3, ((CwmsTimeSeriesDb)db).getDbOfficeId());
             assignTs.execute();
         }
@@ -882,13 +771,13 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     @Override
     public void unassignScreening(Screening screening, TimeSeriesIdentifier tsid) throws DbIoException
     {
-        try (Connection conn = getConnection();)
+        try (Connection conn = getConnection())
         {
-            csdbio.unassignScreeningId(conn,
-                screening.getScreeningName(),
-                Collections.singletonList(tsid != null ? tsid.getUniqueString() : null),
-                tsid == null,
-                ((CwmsTimeSeriesDb)db).getDbOfficeId());
+            executeProcedure(conn,
+                "{call cwms_vt.unassign_screening_id(?,"
+                    + "cwms_t_cwms_ts_id_array(cwms_t_cwms_ts_id(?)),?,?)}",
+                screening.getScreeningName(), tsid != null ? tsid.getUniqueString() : null,
+                tsid == null ? "T" : "F", ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
         catch (SQLException ex)
         {
@@ -899,10 +788,11 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     @Override
     public void renameScreening(String oldId, String newId) throws DbIoException
     {
-        try (Connection conn = getConnection();)
+        try (Connection conn = getConnection())
         {
             log.info("Renaming screening '{}' to '{}'", oldId, newId);
-            csdbio.renameScreeningId(conn, oldId, newId, ((CwmsTimeSeriesDb)db).getDbOfficeId());
+            executeProcedure(conn, "{call cwms_vt.rename_screening_id(?,?,?)}",
+                oldId, newId, ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
         catch (SQLException ex)
         {
@@ -914,16 +804,138 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     public void updateScreeningDescription(String screeningId, String desc) throws DbIoException
     {
 
-        try (Connection conn = getConnection();)
+        try (Connection conn = getConnection())
         {
-            csdbio.updateScreeningIdDesc(conn,
-                screeningId,
-                desc,
-                ((CwmsTimeSeriesDb)db).getDbOfficeId());
+            updateDescription(conn, screeningId, desc, ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
         catch (SQLException ex)
         {
              throw new DbIoException("Error with updateScreeningIdDesc(" + screeningId + ", " + desc+")", ex);
+        }
+    }
+
+    private void storeCriteria(Connection conn, Screening screening) throws SQLException
+    {
+        OracleConnection oracleConnection = conn.unwrap(OracleConnection.class);
+        try (var arrays = new SqlArrayResources();
+             var statement = conn.prepareCall("{call cwms_vt.store_screening_criteria(?,?,?,?,?,?,?,?)}"))
+        {
+            Array criteria = createCriteriaArray(oracleConnection, screening, arrays);
+            Struct control = oracleConnection.createStruct("CWMS_T_SCREENING_CONTROL", new Object[]{
+                screening.isRangeActive() ? "T" : "F",
+                screening.isRocActive() ? "T" : "F",
+                screening.isConstActive() ? "T" : "F",
+                screening.isDurMagActive() ? "T" : "F"
+            });
+            statement.setString(1, screening.getScreeningName());
+            statement.setString(2, screening.getCheckUnitsAbbr());
+            statement.setArray(3, criteria);
+            statement.setString(4, "1Hour");
+            statement.setObject(5, control);
+            statement.setString(6, "DELETE INSERT");
+            statement.setString(7, "T");
+            statement.setString(8, ((CwmsTimeSeriesDb)db).getDbOfficeId());
+            log.info("Calling storeScreeningCriteria with {} seasons.", screening.getCriteriaSeasons().size());
+            statement.execute();
+        }
+    }
+
+    private Array createDurationCriteriaArray(OracleConnection conn, ScreeningCriteria criteria) throws SQLException
+    {
+        HashMap<String, Object[]> thresholdsByDuration = new HashMap<>();
+        for (DurCheckPeriod period : criteria.getDurCheckPeriods())
+        {
+            Object[] thresholds = thresholdsByDuration.computeIfAbsent(period.getDuration(),
+                duration -> new Object[]{duration, null, null, null, null});
+            if (period.getFlag() == 'Q')
+            {
+                thresholds[3] = BigDecimal.valueOf(period.getLow());
+                thresholds[4] = BigDecimal.valueOf(period.getHigh());
+            }
+            else if (period.getFlag() == 'R')
+            {
+                thresholds[1] = BigDecimal.valueOf(period.getLow());
+                thresholds[2] = BigDecimal.valueOf(period.getHigh());
+            }
+        }
+        List<Struct> durationCriteria = new ArrayList<>();
+        for (Object[] thresholds : thresholdsByDuration.values())
+        {
+            durationCriteria.add(conn.createStruct("CWMS_T_SCREEN_DUR_MAG", thresholds));
+        }
+        return conn.createOracleArray("CWMS_T_SCREEN_DUR_MAG_ARRAY", durationCriteria.toArray());
+    }
+
+    private Array createCriteriaArray(OracleConnection conn, Screening screening, SqlArrayResources arrays)
+        throws SQLException
+    {
+        List<ScreeningCriteria> cpCriteriaArray = screening.getCriteriaSeasons();
+        Struct[] criteria = new Struct[cpCriteriaArray.size()];
+        for(int critIdx = 0; critIdx < cpCriteriaArray.size(); critIdx++)
+        {
+            ScreeningCriteria cpCrit = cpCriteriaArray.get(critIdx);
+
+            Array durationCriteria = createDurationCriteriaArray(conn, cpCrit);
+            arrays.add(durationCriteria);
+
+            AbsCheck qAbsCheck = cpCrit.getAbsCheckFor('Q');
+            AbsCheck rAbsCheck = cpCrit.getAbsCheckFor('R');
+            RocPerHourCheck qRocCheck = cpCrit.getRocCheckFor('Q');
+            RocPerHourCheck rRocCheck = cpCrit.getRocCheckFor('R');
+            ConstCheck qConstCheck = cpCrit.getConstCheckFor('Q');
+            ConstCheck rConstCheck = cpCrit.getConstCheckFor('R');
+
+            int startDay = cpCrit.getSeasonStart() == null ? 0 : cpCrit.getSeasonStart().get(Calendar.DAY_OF_MONTH);
+            int startMonth = cpCrit.getSeasonStart() == null ? 0 : (cpCrit.getSeasonStart().get(Calendar.MONTH)+1);
+            log.info("Preparing crit with season {}/{}", startMonth, startDay);
+
+            criteria[critIdx] = conn.createStruct("CWMS_T_SCREEN_CRIT", new Object[]{
+                BigDecimal.valueOf(startDay),
+                BigDecimal.valueOf(startMonth),
+                rAbsCheck == null ? null : rAbsCheck.getLow() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(rAbsCheck.getLow()),
+                rAbsCheck == null ? null : rAbsCheck.getHigh() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(rAbsCheck.getHigh()),
+                qAbsCheck == null ? null : qAbsCheck.getLow() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(qAbsCheck.getLow()),
+                qAbsCheck == null ? null : qAbsCheck.getHigh() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(qAbsCheck.getHigh()),
+                rRocCheck == null ? null : rRocCheck.getRise() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(rRocCheck.getRise()),
+                rRocCheck == null ? null : rRocCheck.getFall() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(rRocCheck.getFall()),
+                qRocCheck == null ? null : qRocCheck.getRise() == Double.POSITIVE_INFINITY ? null : BigDecimal.valueOf(qRocCheck.getRise()),
+                qRocCheck == null ? null : qRocCheck.getFall() == Double.NEGATIVE_INFINITY ? null : BigDecimal.valueOf(qRocCheck.getFall()),
+
+                rConstCheck == null ? null : rConstCheck.getDuration(),
+                rConstCheck == null ? null : BigDecimal.valueOf(rConstCheck.getMinToCheck()),
+                rConstCheck == null ? null : BigDecimal.valueOf(rConstCheck.getTolerance()),
+                rConstCheck == null ? null : BigDecimal.valueOf(rConstCheck.getAllowedMissing()),
+
+                qConstCheck == null ? null : qConstCheck.getDuration(),
+                qConstCheck == null ? null : BigDecimal.valueOf(qConstCheck.getMinToCheck()),
+                qConstCheck == null ? null : BigDecimal.valueOf(qConstCheck.getTolerance()),
+                qConstCheck == null ? null : BigDecimal.valueOf(qConstCheck.getAllowedMissing()),
+
+                cpCrit.getEstimateExpression(),
+                durationCriteria
+            });
+        }
+
+        return arrays.add(conn.createOracleArray("CWMS_T_SCREEN_CRIT_ARRAY", criteria));
+    }
+
+    private void updateDescription(Connection conn, String screeningId, String description, String officeId)
+        throws SQLException
+    {
+        executeProcedure(conn, "{call cwms_vt.update_screening_id_desc(?,?,?)}",
+            screeningId, description, officeId);
+    }
+
+    private void executeProcedure(Connection conn, String sql, String... parameters)
+        throws SQLException
+    {
+        try (var statement = conn.prepareCall(sql))
+        {
+            for (int i = 0; i < parameters.length; i++)
+            {
+                statement.setString(i + 1, parameters[i]);
+            }
+            statement.execute();
         }
     }
 }
