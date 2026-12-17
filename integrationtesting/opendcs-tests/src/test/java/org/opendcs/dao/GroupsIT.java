@@ -1,5 +1,6 @@
 package org.opendcs.dao;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.opendcs.fixtures.OpenDCSTestConfigExtension.setupLog;
@@ -15,15 +16,29 @@ import org.opendcs.fixtures.annotations.ConfiguredField;
 import org.opendcs.fixtures.annotations.EnableIfTsDb;
 import org.opendcs.fixtures.helpers.TestResources;
 
+import java.util.List;
 import java.util.TimeZone;
 
 import decodes.tsdb.TimeSeriesDb;
+import decodes.tsdb.TimeSeriesIdentifier;
 import decodes.tsdb.TsImporter;
 
 @EnableIfTsDb
 @TestInstance(Lifecycle.PER_CLASS)
 class GroupsIT extends AppTestBase
 {
+    /**
+     * basicGroup selects Precip-Cum with ParamType Inst and Duration 0, so of
+     * the shared/groups/tsList.tsimport series it keeps every Precip-Cum entry
+     * except the 1Day total, regardless of site or version.
+     */
+    private static final List<String> BASIC_GROUP_MEMBERS = List.of(
+        "TESTSITE1.Precip-Cum.Inst.1Hour.0.group-ts",
+        "TESTSITE1.Precip-Cum.Inst.1Hour.0.raw",
+        "TESTSITE2.Precip-Cum.Inst.1Hour.0.raw",
+        "TESTSITE3.Precip-Cum.Inst.1Hour.0.group-ts",
+        "TESTSITE4.Precip-Cum.Inst.1Hour.0.group-ts");
+
     @ConfiguredField
     OpenDcsDatabase db;
 
@@ -49,6 +64,12 @@ class GroupsIT extends AppTestBase
             groupHelper.expandTsGroup(basicGroup);
 
             assertTrue(basicGroup.getIsExpanded());
+
+            assertEquals(BASIC_GROUP_MEMBERS,
+                         basicGroup.getExpandedList().stream()
+                                   .map(TimeSeriesIdentifier::getUniqueString)
+                                   .sorted()
+                                   .toList());
 
             assertFalse(basicGroup.expandedListContains(tsDb.makeTsId("TESTSITE2.Flow.Ave.1Hour.1Hour.group-ts")));
         }
