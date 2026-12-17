@@ -1,0 +1,7 @@
+SET:TZ=UTC
+SET:UNITS=in
+TSID:TESTSITE1.Precip-Cum.Inst.1Hour.0.group-ts
+TSID:TESTSITE1.Precip-Cum.Inst.1Hour.0.group-ts
+TSID:TESTSITE1.Stage.Inst.1Hour.0.group-ts
+TSID:TESTSITE1.Precip-Cum.Total.1Day.1Day.group-ts
+TSID:TESTSITE2.Flow.Ave.1Hour.1Hour.group-ts
