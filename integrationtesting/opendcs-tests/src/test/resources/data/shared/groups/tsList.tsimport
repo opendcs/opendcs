@@ -1,7 +1,178 @@
+# Shared time series list for TsGroup tests.
+#
+# Every TSID needs at least one data row. TsImporter only instantiates a time
+# series when it reads a data line (TsImporter.processLine -> instantiateTsId),
+# so a bare "TSID:" record is silently dropped and never reaches the database.
+# The values themselves are irrelevant to group membership -- only the
+# identifiers matter.
+#
+# Identifier parts are location.param.paramType.interval.duration.version
+# (CwmsTsId.tsIdParts). Group criteria are evaluated in
+# CwmsGroupHelper.passesParts against these Member types:
+#   Location / BaseLocation / SubLocation
+#   Param / BaseParam / SubParam
+#   ParamType, Interval, Duration
+#   Version / BaseVersion / SubVersion
+# Base/sub values are split on the first hyphen, and '*' in a wildcard spec
+# becomes the regex [^-]+ (CwmsGroupHelper.makePatternString): it needs at
+# least one character and never spans a hyphen. So 'Cum*' matches
+# Precip-Cumulative but not Precip-Cum, and no '*Flow*' pattern can match
+# Flow-In. The blocks below are ordered so that each member type has both
+# matching and non-matching candidates.
+#
+# Two conventions are enforced by the database and will silently drop a series
+# if violated:
+#   - interval and duration must exactly match an interval_code.name. The name
+#     is singular for 1 and plural above it, so '5Minutes' is valid and
+#     '5Minute' is not.
+#   - the stored param takes its casing from the matching DataType row, so an
+#     all-caps param that already exists under mixed case is persisted under
+#     that existing casing. Author the casing the database uses to keep the
+#     stored unique string predictable for explicit <TimeSeries> members.
+#
+# SET:UNITS is sticky and, unlike DATEFORMAT, it also retags whatever series is
+# currently open. TsImporter does not close a series until it reads the next
+# 'TSID:' line, so a SET:UNITS written above a TSID retroactively overwrites the
+# *previous* series' units. Every SET:UNITS below is therefore placed on the
+# line after its own TSID, which is the only position where currentTS is null.
+#
+# Param codes are limited to those defined in shared/presgrp-regtest.xml so
+# that <DataType Standard="CWMS" code="..."/> resolves to a real data type,
+# and SET:UNITS matches that presentation group.
+
 SET:TZ=UTC
+
+# Baseline series: candidates for explicit <TimeSeries> members and for the
+# data-type criteria in shared/groups/basicGroup.xml.
+TSID:TESTSITE1.Precip-Cum.Inst.1Hour.0.group-ts
 SET:UNITS=in
-TSID:TESTSITE1.Precip-Cum.Inst.1Hour.0.group-ts
-TSID:TESTSITE1.Precip-Cum.Inst.1Hour.0.group-ts
-TSID:TESTSITE1.Stage.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,0.10,0
 TSID:TESTSITE1.Precip-Cum.Total.1Day.1Day.group-ts
+2012/01/01-00:00:00,0.25,0
+TSID:TESTSITE1.Stage.Inst.1Hour.0.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,10.5,0
 TSID:TESTSITE2.Flow.Ave.1Hour.1Hour.group-ts
+SET:UNITS=cfs
+2012/01/01-00:00:00,100.0,0
+
+# Site variety: candidates for <SiteName> members and for the Location,
+# BaseLocation and SubLocation member specs. BRAVO1-UPR and BRAVO1-LWR share a
+# base location, CHARLIE9-RES has a sub location nothing else shares, and
+# ALPH1 plus the TESTSITE sites have no sub location at all.
+TSID:TESTSITE3.Precip-Cum.Inst.1Hour.0.group-ts
+SET:UNITS=in
+2012/01/01-00:00:00,0.12,0
+TSID:TESTSITE4.Precip-Cum.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,0.14,0
+TSID:ALPH1.Flow.Ave.1Hour.1Hour.group-ts
+SET:UNITS=cfs
+2012/01/01-00:00:00,110.0,0
+TSID:BRAVO1-UPR.Stage.Inst.1Hour.0.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,11.0,0
+TSID:BRAVO1-LWR.Stage.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,9.5,0
+TSID:BRAVO1-UPR.Flow.Ave.1Hour.1Hour.group-ts
+SET:UNITS=cfs
+2012/01/01-00:00:00,120.0,0
+TSID:BRAVO1-LWR.Flow.Ave.1Hour.1Hour.group-ts
+2012/01/01-00:00:00,125.0,0
+TSID:BRAVO1-UPR.Stage.Max.1Hour.1Hour.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,12.4,0
+TSID:CHARLIE9-RES.Stor.Inst.0.0.group-ts
+SET:UNITS=ac-ft
+2012/01/01-00:00:00,1500.0,0
+
+# Parameter variety: candidates for <DataType> members and for the Param,
+# BaseParam and SubParam member specs. All share one site, ParamType, interval,
+# duration and version so that the param is the only dimension that differs.
+# The Precip*, Stage*, Flow*, Temp*, Elev*, Speed* and Stor* families each
+# give a bare base code plus sub-coded variants; Opening and
+# Opening-Conduit_Gates cover a base code shared with a multi-word sub code.
+TSID:TESTSITE1.Precip.Inst.1Hour.0.group-ts
+SET:UNITS=in
+2012/01/01-00:00:00,0.05,0
+TSID:TESTSITE1.Precip-Incr.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,0.06,0
+TSID:TESTSITE1.Precip-Cumulative.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,0.30,0
+TSID:TESTSITE1.Stage-Pool.Inst.1Hour.0.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,10.8,0
+TSID:TESTSITE1.STAGE-TAILWATER.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,9.9,0
+TSID:TESTSITE1.Flow.Inst.1Hour.0.group-ts
+SET:UNITS=cfs
+2012/01/01-00:00:00,95.0,0
+TSID:TESTSITE1.Flow-In.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,96.0,0
+TSID:TESTSITE1.Flow-Out.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,97.0,0
+TSID:TESTSITE1.Flow-2.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,98.0,0
+TSID:TESTSITE1.Elev.Inst.1Hour.0.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,1000.0,0
+TSID:TESTSITE1.Elev-Pool.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,1001.0,0
+TSID:TESTSITE1.Temp.Inst.1Hour.0.group-ts
+SET:UNITS=degF
+2012/01/01-00:00:00,60.0,0
+TSID:TESTSITE1.Temp-Water.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,58.0,0
+TSID:TESTSITE1.Temp-Air.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,62.0,0
+TSID:TESTSITE1.Speed.Inst.1Hour.0.group-ts
+SET:UNITS=kph
+2012/01/01-00:00:00,12.0,0
+TSID:TESTSITE1.Speed-Air.Inst.1Hour.0.group-ts
+2012/01/01-00:00:00,13.0,0
+TSID:TESTSITE1.Stor.Inst.0.0.group-ts
+SET:UNITS=ac-ft
+2012/01/01-00:00:00,1450.0,0
+TSID:TESTSITE1.Stor-Res.Inst.0.0.group-ts
+SET:UNITS=ft^3
+2012/01/01-00:00:00,5000.0,0
+TSID:TESTSITE1.Opening.Inst.0.0.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,4.0,0
+TSID:TESTSITE1.Opening-Conduit_Gates.Inst.0.0.group-ts
+2012/01/01-00:00:00,4.5,0
+
+# ParamType variety on a single param: Elev has one series per ParamType, so a
+# group can select one, several, or all of them.
+TSID:TESTSITE1.Elev.Ave.1Hour.1Hour.group-ts
+SET:UNITS=ft
+2012/01/01-00:00:00,1000.5,0
+TSID:TESTSITE1.Elev.Max.1Hour.1Hour.group-ts
+2012/01/01-00:00:00,1002.0,0
+TSID:TESTSITE1.Elev.Min.1Hour.1Hour.group-ts
+2012/01/01-00:00:00,999.0,0
+
+# Interval and duration variety: Speed spans 5Minute, 1Hour and 1Day intervals,
+# with duration 0 on the instantaneous series and a matching duration on the
+# averaged and extreme series.
+TSID:TESTSITE1.Speed.Inst.5Minutes.0.group-ts
+SET:UNITS=kph
+2012/01/01-00:00:00,11.0,0
+TSID:TESTSITE1.Speed.Ave.5Minutes.5Minutes.group-ts
+2012/01/01-00:00:00,11.5,0
+TSID:TESTSITE1.Speed.Ave.1Day.1Day.group-ts
+2012/01/01-00:00:00,12.5,0
+TSID:TESTSITE1.Speed.Max.1Day.1Day.group-ts
+2012/01/01-00:00:00,31.0,0
+
+# Version variety: 'group-ts' and 'group-poc' share the base version 'group'
+# with different sub versions, while 'raw' has no sub version at all.
+TSID:TESTSITE1.Precip-Cum.Inst.1Hour.0.raw
+SET:UNITS=in
+2012/01/01-00:00:00,0.09,0
+TSID:TESTSITE2.Precip-Cum.Inst.1Hour.0.raw
+2012/01/01-00:00:00,0.11,0
+TSID:TESTSITE1.Stage.Inst.1Hour.0.group-poc
+SET:UNITS=ft
+2012/01/01-00:00:00,10.6,0
+TSID:TESTSITE2.Stage.Inst.1Hour.0.group-poc
+2012/01/01-00:00:00,10.7,0
