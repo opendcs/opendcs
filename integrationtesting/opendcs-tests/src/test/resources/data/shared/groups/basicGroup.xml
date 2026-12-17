@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<CompMetaData>
+  <TsGroup name="basicGroup">
+    <GroupType>data-type</GroupType>
+    <Description></Description>
+    <DataType Standard="CWMS" code="Precip-Cum"/>
+    <Member type="Duration" value="0"/>
+    <Member type="ParamType" value="Inst"/>
+    <!--<TimeSeries>Unique String</TimeSeries>
+    <SiteName>Unique Site name</SiteName>
+    <SubGroup combine="add">Group to add</SubGroup>
+    <SubGroup combine="subtract">Group to sub</SubGroup>
+    <SubGroup combine="intersect">Group to Intersect</SubGroup>
+  -->
+  </TsGroup>
+</CompMetaData>
