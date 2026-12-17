@@ -69,15 +69,16 @@ begin
 
         -- 2. Capture each modified row into memory
         AFTER EACH ROW IS
-        
         BEGIN
             new_table.extend;
-            new_table(new_table.last).ts_id := :new.ts_id;            
-            new_table(new_table.last).sample_time := :new.sample_time;
-            new_table(new_table.last).ts_value := :new.ts_value;
-            new_table(new_table.last).flags := :new.flags;
-            new_table(new_table.last).source_id := :new.source_id;
-            new_table(new_table.last).data_entry_time := :new.data_entry_time;
+            new_table(new_table.last) :=
+                ts_row_type(
+                    :new.ts_id,
+                    :new.sample_time,
+                    :new.ts_value,
+                    :new.flags,
+                    :new.source_id, :new.data_entry_time
+                );
         END AFTER EACH ROW;
         after statement is
         begin
@@ -85,7 +86,9 @@ begin
             select max(sample_time) into l_end from table(new_table);
 
             select distinct(source_id) into l_source_id from table(new_table) fetch next 1 rows only;
-            select ts_id into l_ts_id from table(new_table);
+            -- we don't save multiple time series in one batch so 
+            -- there will only be one.
+            select distinct ts_id into l_ts_id from table(new_table);
             l_message := '{' ||
                 '"ts_id": ' || l_ts_id || ',' ||
                 '"begin": ' || l_start || ',' ||
