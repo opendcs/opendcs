@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Connection;
 import java.time.Instant;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.opendcs.fixtures.AppTestBase;
 import org.opendcs.fixtures.annotations.ComputationConfigurationRequired;
@@ -124,7 +123,7 @@ final class TasklistDebounceTestIT extends AppTestBase
                 insert into cp_comp_tasklist(record_num, loading_application_id, time_loaded, source_id, message)
                     values (?, ?, ?, ?, ('{"ts_id": ' || ? || ', "begin": ' || ? || ', "end": ' || ? || ', "delete": "N" }')%s)
             """, this.db.isOracle() ? "" : "::jsonb"),
-                recNum, appKey, time, sourceKey, tsKey, time,time);
+                recNum, appKey, time, sourceKey, tsKey, time.toEpochMilli(),time.toEpochMilli());
             return recNum;
         }
     }

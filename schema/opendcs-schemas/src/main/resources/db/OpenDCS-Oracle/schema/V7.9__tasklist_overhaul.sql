@@ -30,12 +30,12 @@ create index cp_comp_tasklist_idx_time
 ;
 -- need to create row type at the database level to allow use of table(list)
 create or replace type ts_row_type as object (
-    TS_ID INT,
+    TS_ID number,
     SAMPLE_TIME NUMBER(19),
     TS_VALUE DOUBLE PRECISION,
     -- Bitwise flags for each value
     FLAGS NUMBER(19),
-    SOURCE_ID INT,
+    SOURCE_ID number,
     DATA_ENTRY_TIME NUMBER(19)
 );
 /

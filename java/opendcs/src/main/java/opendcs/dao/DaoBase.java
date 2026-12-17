@@ -553,7 +553,20 @@ public class DaoBase implements DaiBase
             }
             else if (param instanceof Instant p)
             {
-                var type = stmt.getParameterMetaData().getParameterType(index);
+                int type = Types.TIMESTAMP_WITH_TIMEZONE;
+                try
+                {
+                    // this exists primarily for Oracle, and rather
+                    // specifically for the TasklistDeounceTestIT that
+                    // triggers the issue.
+                    type = stmt.getParameterMetaData().getParameterType(index);
+                }
+                catch (IndexOutOfBoundsException ex)
+                {
+                    log.atTrace()
+                       .setCause(ex)
+                       .log("Unable to retrieved bind type in database, using default of numeric. Index was {}", index);
+                }
                 switch (type)
                 {
                     case Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE ->
