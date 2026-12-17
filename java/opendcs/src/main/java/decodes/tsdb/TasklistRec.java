@@ -23,7 +23,7 @@ import decodes.sql.DbKey;
 
 public class TasklistRec
 {
-	private int recordNum = -1;
+	private long recordNum = -1;
 	private DbKey sdi = Constants.undefinedId;
 	private double value = 0.0;
 	private boolean valueWasNull = true;
@@ -33,7 +33,7 @@ public class TasklistRec
 	private Date versionDate = null;
 	private long qualityCode = 0;
 	
-	private int sourceId = Constants.undefinedIntKey;
+	private long sourceId = Constants.undefinedIntKey;
 	
 	// MJM flags are really the same as qualityCode. Modify the get/set methods to
 	// use that field.
@@ -55,9 +55,9 @@ public class TasklistRec
 	 * @param sourceId
 	 * @param flags
 	 */
-	public TasklistRec(int recordNum, DbKey sdi, double value,
+	public TasklistRec(long recordNum, DbKey sdi, double value,
 		boolean valueWasNull, Date timeStamp, boolean deleted,
-		int sourceId, int flags)
+		long sourceId, int flags)
 	{
 		super();
 		this.recordNum = recordNum;
@@ -127,7 +127,7 @@ public class TasklistRec
 		this.modelRunId = modelRunId;
 	}
 	
-	public int getRecordNum()
+	public long getRecordNum()
 	{
 		return recordNum;
 	}
@@ -200,7 +200,7 @@ public class TasklistRec
 		this.qualityCode = qualityCode;
 	}
 
-	public int getSourceId()
+	public long getSourceId()
 	{
 		return sourceId;
 	}

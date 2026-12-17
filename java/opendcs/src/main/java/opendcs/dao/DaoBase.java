@@ -29,7 +29,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -471,7 +474,7 @@ public class DaoBase implements DaiBase
     {
         int index=1;
 
-        for( Object param: parameters)
+        for (Object param: parameters)
         {
             if (param instanceof Integer)
             {
@@ -543,6 +546,46 @@ public class DaoBase implements DaiBase
                     stmt.setDate(index,new java.sql.Date(((Date)param).getTime()));
                 }
             }
+            else if (param instanceof OffsetDateTime odt)
+            {
+                log.info("setting offset dt {}", odt);
+                stmt.setObject(index, odt, Types.TIMESTAMP_WITH_TIMEZONE);
+            }
+            else if (param instanceof Instant p)
+            {
+                int type = Types.TIMESTAMP_WITH_TIMEZONE;
+                try
+                {
+                    // this exists primarily for Oracle, and rather
+                    // specifically for the TasklistDeounceTestIT that
+                    // triggers the issue.
+                    type = stmt.getParameterMetaData().getParameterType(index);
+                }
+                catch (IndexOutOfBoundsException ex)
+                {
+                    log.atTrace()
+                       .setCause(ex)
+                       .log("Unable to retrieved bind type in database, using default of numeric. Index was {}", index);
+                }
+                switch (type)
+                {
+                    case Types.TIMESTAMP, Types.TIMESTAMP_WITH_TIMEZONE ->
+                    {
+                        stmt.setTimestamp(index, Timestamp.from(p));
+                    }
+                    default ->
+                    {
+                        if (this.db.isOpenTSDB())
+                        {
+                            stmt.setLong(index, p.toEpochMilli());
+                        }
+                        else
+                        {
+                            stmt.setDate(index, new java.sql.Date(p.toEpochMilli()));
+                        }
+                    }
+                }
+            }
             else if (param == null)
             {
                 stmt.setNull(index,Types.NULL);
@@ -556,7 +599,7 @@ public class DaoBase implements DaiBase
                 catch (SQLException ex)
                 {
                     String msg = String.format(
-                            "Attempting to set parameter of type '%'"
+                            "Attempting to set parameter of type '%s'"
                         + ". Please open an issue on the project page with this error message.",
                         param.getClass().getName());
                     throw new SQLException(msg, ex);
@@ -622,7 +665,12 @@ public class DaoBase implements DaiBase
             int count = 0;
             for (ValueType v: values)
             {
-                bind(stmt, bindingFunction.apply(v));
+                var binds = bindingFunction.apply(v);
+                if (binds == null)
+                {
+                    continue;
+                }
+                bind(stmt, binds);
                 stmt.addBatch();
                 if(++count % batchSize == 0)
                 {

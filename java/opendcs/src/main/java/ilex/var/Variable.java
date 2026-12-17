@@ -364,6 +364,23 @@ public class Variable implements IVariable, IFlags
 	}
 
 	/**
+	 * Return the given value, or Double.NEGATIVE_INFINITY if unknown.
+	 * For those situation where the actual error doesn't matter.
+	 * @return
+	 */
+	public double tryGetDoubleValue()
+	{
+		try
+		{
+			return delegate.getDoubleValue();
+		}
+		catch (NoConversionException ex) // ERROR intentionally ignored.
+		{
+			return Double.NEGATIVE_INFINITY;
+		}
+	}
+
+	/**
 	* return value of this Variable as an array of floats.
 	* Single valued variables will return an array of length 1.
 	* @return value of this Variable as an array of floats.
@@ -454,9 +471,17 @@ public class Variable implements IVariable, IFlags
 	/**
 	* @return value as a string.
 	*/
+	@Override
 	public String toString( )
 	{
 		return getStringValue();
+	}
+
+	public String metaDataString()
+	{
+		return " flags = "
+				+ this.flags + "(0x" + Integer.toHexString(flags)
+				+ "), sourceId = " + this.sourceId;
 	}
 
 	/**
