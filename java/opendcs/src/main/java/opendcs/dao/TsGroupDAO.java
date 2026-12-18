@@ -362,7 +362,11 @@ public class TsGroupDAO extends DaoBase  implements TsGroupDAI
 			doModify(q);
 		}
 
-		cache.put(group);
+		// Force a reload on next read. In case any information is stale.
+		// Having the cache.put here was causing the new GroupIT to fail
+		// has some of the groups ended up in the cache with an incomplete
+		// definition preventing correct building of the group.
+		cache.remove(groupId);
 
 		if ((db.isCwms() && db.getTsdbVersion() >= TsdbDatabaseVersion.VERSION_14)
 		  ||(db.isOpenTSDB() && db.getTsdbVersion() >= TsdbDatabaseVersion.VERSION_67))

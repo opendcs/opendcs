@@ -113,7 +113,13 @@ class GroupsIT extends AppTestBase
         try
         {
             Files.readAllLines(test.toPath())
-                 .forEach(id -> ids.add(id));
+                 .forEach(id ->
+                {
+                    if (id != null && !id.isBlank() && !id.startsWith("#"))
+                    {
+                        ids.add(id);
+                    }
+                });
         }
         catch (IOException ex)
         {
