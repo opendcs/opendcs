@@ -1528,7 +1528,15 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                     tabsel);
                 cts.setModelRunId(-1);
                 cts.setTimeSeriesIdentifier(tsid);
-                cts.setUnitsAbbr(rec.getUnitsAbbr());
+                // this happens when the entry in the task list is delete.
+                if (rec.getUnitsAbbr() != null)
+                {
+                    cts.setUnitsAbbr(rec.getUnitsAbbr());
+                }
+                else
+                {
+                    cts.setUnitsAbbr(tsid.getStorageUnits());
+                }
                 if (((TimeSeriesDb)db).fillDependentCompIds(cts, applicationId, this) == 0)
                 {
                     log.warn("Deleting tasklist rec for '{}' because no dependent comps.", tsid.getUniqueString());
