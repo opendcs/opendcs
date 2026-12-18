@@ -803,6 +803,12 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 // Cache now for anything that may use it.
                 DbKey tsCode = ts_id2ts_code(tsId.getUniqueString());
                 tsId.setKey(tsCode);
+                // It is unfortunately possible to get to this point without having the storage units set.
+                // here we ensure that is is not added to the cache until the storage units are known.
+                if (tsId.getStorageUnits() == null)
+                {
+                    tsId.setStorageUnits(((CwmsTimeSeriesDb)this.db).getStorageUnitsForDataType(tsId.getDataType()));
+                }
                 cache.put(tsId);
             }
         }
@@ -1528,7 +1534,15 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                     tabsel);
                 cts.setModelRunId(-1);
                 cts.setTimeSeriesIdentifier(tsid);
-                cts.setUnitsAbbr(rec.getUnitsAbbr());
+                // this happens when the entry in the task list is delete.
+                if (rec.getUnitsAbbr() != null)
+                {
+                    cts.setUnitsAbbr(rec.getUnitsAbbr());
+                }
+                else
+                {
+                    cts.setUnitsAbbr(tsid.getStorageUnits());
+                }
                 if (((TimeSeriesDb)db).fillDependentCompIds(cts, applicationId, this) == 0)
                 {
                     log.warn("Deleting tasklist rec for '{}' because no dependent comps.", tsid.getUniqueString());
