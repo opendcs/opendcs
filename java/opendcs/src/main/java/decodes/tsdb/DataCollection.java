@@ -151,7 +151,11 @@ public class DataCollection
 
 		if (ts.getUnitsAbbr() == null || "unknown".equalsIgnoreCase(ts.getUnitsAbbr()))
 		{
-			throw new OpenDcsDataRuntimeException("Attempt to save Time series " + ts.getDisplayName() + " with no units.");
+			throw new OpenDcsDataRuntimeException("Attempt to save Time series '"
+												 + ts.getDisplayName()
+												 + "'/'"
+												 + ts.getTimeSeriesIdentifier().getUniqueString()
+												 + "'' with no units.");
 		}
 		tseries.add(ts);
 	}
