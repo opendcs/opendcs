@@ -22,11 +22,14 @@ import ilex.var.TimedVariable;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -40,6 +43,7 @@ import org.opendcs.database.OracleSqlExceptionHelper;
 import org.opendcs.util.Result;
 import org.opendcs.utils.logging.MDCTimer;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
+import org.opendcs.utils.sql.SqlArrayResources;
 import org.slf4j.Logger;
 
 import decodes.db.Constants;
@@ -73,6 +77,7 @@ import opendcs.dao.DaoBase;
 import opendcs.dao.DatabaseConnectionOwner;
 import opendcs.dao.DbObjectCache;
 import opendcs.util.sql.WrappedConnection;
+import oracle.jdbc.OracleConnection;
 import usace.cwms.db.dao.ifc.ts.CwmsDbTs;
 import usace.cwms.db.dao.util.services.CwmsDbServiceLookup;
 
@@ -723,39 +728,36 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         }
 
         // We do not yet support versioned data
-        java.sql.Timestamp versionDate = null;
+        java.sql.Date versionDate = null;
         // We will always use overrideProtection false
         boolean overrideProtection = false;
 
         // We use the RMA Java interface to write to DB
-        try (Connection conn = getConnection())
+        try (Connection conn = getConnection();
+             var arrays = new SqlArrayResources();
+            )
         {
-            CwmsDbTs cwmsDbTs = CwmsDbServiceLookup.buildCwmsDb(CwmsDbTs.class, conn);
-
             ArrayList<Long> msecArray = new ArrayList<Long>();
             ArrayList<Double> valueArray = new ArrayList<Double>();
             ArrayList<Integer> qualArray = new ArrayList<Integer>();
-
 
             // Handle the normal WRITE/DELETE values.
             fillTsArrays(ts, msecArray, valueArray, qualArray, false);
             int num2write = msecArray.size();
             if (num2write > 0)
             {
-                long[] times = new long[num2write];
-                double[] values = new double[num2write];
-                int[] qualities = new int[num2write];
+                List<Tsv> tsData = new ArrayList<>();
                 for(int idx = 0; idx<num2write; idx++)
                 {
-                    times[idx] = msecArray.get(idx);
-                    values[idx] = valueArray.get(idx);
-                    qualities[idx] = qualArray.get(idx);
-
+                    tsData.add(new Tsv(Instant.ofEpochMilli(msecArray.get(idx)),
+                                       valueArray.get(idx),
+                                       qualArray.get(idx)
+                    ));
                     if (log.isTraceEnabled())
                     {
                         log.trace("sample[{}] time={}, value={}, qual=0x{}",
-                                idx, new Date(times[idx]),
-                                values[idx], Integer.toHexString(qualities[idx]));
+                                idx, tsData.get(idx).dateTime,
+                                tsData.get(idx).value, Integer.toHexString(tsData.get(idx).qualityCode));
                     }
                 }
                 // The "Replace All" store-rule means:
@@ -765,7 +767,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 log.debug(" Calling store for ts_id='{}', office='{}' with {} values, units='{}'",
                           path, dbOfficeId, num2write, ts.getUnitsAbbr());
                 timedStore(ts, path, versionDate, overrideProtection, CwmsConstants.REPLACE_ALL,
-                          conn, cwmsDbTs, num2write, times, values,qualities);
+                          conn, num2write, arrays.add(createTsvArray(conn, tsData)));
             }
 
             // Handle the special values with No OVERWRITE flag:
@@ -773,19 +775,18 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             num2write = msecArray.size();
             if (num2write > 0)
             {
-                long[] times = new long[num2write];
-                double[] values = new double[num2write];
-                int[] qualities = new int[num2write];
+                List<Tsv> tsData = new ArrayList<>();
                 for(int idx = 0; idx<num2write; idx++)
                 {
-                    times[idx] = msecArray.get(idx);
-                    values[idx] = valueArray.get(idx);
-                    qualities[idx] = qualArray.get(idx);
+                    tsData.add(new Tsv(Instant.ofEpochMilli(msecArray.get(idx)),
+                                       valueArray.get(idx),
+                                       qualArray.get(idx)
+                    ));
                     if (log.isTraceEnabled())
                     {
                         log.trace("sample[{}] time={}, value={}, qual=0x{}",
-                                idx, db.getLogDateFormat().format(new Date(times[idx])),
-                                values[idx], Integer.toHexString(qualities[idx]));
+                                idx, tsData.get(idx).dateTime,
+                                tsData.get(idx).value, Integer.toHexString(tsData.get(idx).qualityCode));
                     }
                 }
                 // The "REPLACE_MISSING_VALUES_ONLY" store-rule means:
@@ -793,7 +794,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 log.debug(" Calling store (no overwrite) for ts_id='{}' with {} values, units='{}'",
                        path, num2write, ts.getUnitsAbbr());
                 timedStore(ts, path, versionDate, overrideProtection, CwmsConstants.REPLACE_MISSING_VALUES_ONLY,
-                           conn, cwmsDbTs, num2write, times, values, qualities);
+                           conn, num2write, arrays.add(createTsvArray(conn, tsData)));
             }
 
             TimeSeriesIdentifier tsIdCached = cache.getByUniqueName(tsId.getUniqueString());
@@ -829,6 +830,41 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         }
     }
 
+    private Array createTsvArray(Connection conn, List<Tsv> tsvList) throws SQLException
+    {
+        OracleConnection oraConn = conn.unwrap(OracleConnection.class);
+        try
+        {
+            var structArray =
+                tsvList.stream()
+                        .map(tsv -> new Object[]{new java.sql.Timestamp(tsv.dateTime.toEpochMilli()), tsv.value, tsv.qualityCode})
+                        .map(tsvObj -> 
+                        {
+                            try
+                            {
+                                return oraConn.createStruct("CWMS_T_TSV", tsvObj);
+                            }
+                            catch (SQLException ex)
+                            {
+                                throw new RuntimeException(ex);
+                            }
+                        })
+                            .toArray();
+            return oraConn.createOracleArray("CWMS_T_TSV_ARRAY", structArray);
+        }
+        catch (RuntimeException ex)
+        {
+            if (ex.getCause() instanceof SQLException sqlEx)
+            {
+                throw sqlEx;
+            }
+            else
+            {
+                throw ex;
+            }
+        }
+    }
+
     /**
      * Wrap the call in a timer for diagnostics
      * @param ts
@@ -844,16 +880,23 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
      * @param qualities
      * @throws SQLException if the store operation fails
      */
-    private void timedStore(CTimeSeries ts, String path, java.sql.Timestamp versionDate, boolean overrideProtection,
-                            String method, Connection conn, CwmsDbTs cwmsDbTs, int num2write,
-                            long[] times, double[] values, int[] qualities) throws SQLException {
-        try (var tsStoreTimer = MDCTimer.startTimer("storeTs"))
+    private void timedStore(CTimeSeries ts, String path, java.sql.Date versionDate, boolean overrideProtection,
+                            String method, Connection conn, int num2write,
+                            Array timeSeriesData) throws SQLException {
+        try (var tsStoreTimer = MDCTimer.startTimer("storeTs");
+             var storeStmt = conn.prepareCall("""
+                {call cwms_ts.store_ts(p_cwms_ts_id => ?, p_units => ?,p_timeseries_data => ?, p_store_rule => ?, p_override_prot => ?,p_versiondate => ?, p_office_id => ?, p_create_as_lrts => 'F')}
+             """))
         {
-            cwmsDbTs.store(
-                conn,
-                dbOfficeId, path, ts.getUnitsAbbr(), times, values,
-                qualities, num2write, method,
-                overrideProtection, versionDate,false);
+            
+            storeStmt.setString(1, path);
+            storeStmt.setString(2, ts.getUnitsAbbr());
+            storeStmt.setArray(3, timeSeriesData);
+            storeStmt.setString(4, method);
+            storeStmt.setInt(5, overrideProtection ? 1 : 0);
+            storeStmt.setDate(6, versionDate);
+            storeStmt.setString(7, dbOfficeId);
+            storeStmt.execute();            
         }
         catch (Exception ex)
         {
@@ -1661,4 +1704,8 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             return ExceptionHelpers.throwDbIoNoSuchObject(ts.failure());
         }
     }
+
+    private record Tsv(Instant dateTime, Double value, int qualityCode)
+    {
+    };
 }
