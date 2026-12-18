@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<CompMetaData>
+  <TsGroup name="basicGroup">
+    <GroupType>data-type</GroupType>
+    <Description></Description>
+    <DataType Standard="CWMS" code="Precip-Cum"/>
+    <Member type="Duration" value="0"/>
+    <Member type="ParamType" value="Inst"/>
+    <Member type="Version" value="group-ts"/>
+    <!--<TimeSeries>Unique String</TimeSeries>
+    <SiteName>Unique Site name</SiteName>
+    <SubGroup combine="add">Group to add</SubGroup>
+    <SubGroup combine="subtract">Group to sub</SubGroup>
+    <SubGroup combine="intersect">Group to Intersect</SubGroup>
+  -->
+  </TsGroup>
+  <TsGroup name="TESTSITE4-ONLY">
+    <GroupType>location</GroupType>
+    <Description>Allow group-ts versioned timeseries of TESTSITE4</Description>
+    <SiteName>TESTSITE4</SiteName>
+    <Member type="Version" value="group-ts"/>
+  </TsGroup>
+  <TsGroup name="basicGroup-without-TESTSITE4">
+    <GroupType>with subtraction</GroupType>
+    <SubGroup combine="add">basicGroup</SubGroup>
+    <SubGroup combine="subtract">TESTSITE4-ONLY</SubGroup>
+  </TsGroup>
+
+</CompMetaData>
