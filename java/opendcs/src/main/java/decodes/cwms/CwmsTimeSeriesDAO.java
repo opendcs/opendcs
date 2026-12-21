@@ -21,12 +21,12 @@ import ilex.var.NoConversionException;
 import ilex.var.TimedVariable;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -78,8 +78,6 @@ import opendcs.dao.DatabaseConnectionOwner;
 import opendcs.dao.DbObjectCache;
 import opendcs.util.sql.WrappedConnection;
 import oracle.jdbc.OracleConnection;
-import usace.cwms.db.dao.ifc.ts.CwmsDbTs;
-import usace.cwms.db.dao.util.services.CwmsDbServiceLookup;
 
 public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 {
@@ -835,12 +833,11 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         OracleConnection oraConn = conn.unwrap(OracleConnection.class);
         try
         {
-            
             var structArray =
                 tsvList.stream()
                         // Use GMT here, Oracle gets confused when using UTC or the default which is "Etc/GMT" in java.
                         .map(tsv -> new Object[]{tsv.dateTime.atZone(ZoneId.of("GMT")), tsv.value, tsv.qualityCode})
-                        .map(tsvObj -> 
+                        .map(tsvObj ->
                         {
                             try
                             {
@@ -890,7 +887,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 {call cwms_ts.store_ts(p_cwms_ts_id => ?, p_units => ?,p_timeseries_data => ?, p_store_rule => ?, p_override_prot => ?,p_versiondate => ?, p_office_id => ?, p_create_as_lrts => 'F')}
              """))
         {
-            
+
             storeStmt.setString(1, path);
             storeStmt.setString(2, ts.getUnitsAbbr());
             storeStmt.setArray(3, timeSeriesData);
@@ -898,7 +895,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             storeStmt.setInt(5, overrideProtection ? 1 : 0);
             storeStmt.setDate(6, versionDate);
             storeStmt.setString(7, dbOfficeId);
-            storeStmt.execute();            
+            storeStmt.execute();
         }
         catch (Exception ex)
         {
@@ -994,19 +991,33 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         String tsid = cts.getTimeSeriesIdentifier().getUniqueString();
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
-        try (Connection conn = getConnection())
+        try (Connection conn = getConnection();
+             var deleteStatement = conn.prepareCall("""
+                {call
+                    cwms_ts.delete_ts(
+                        p_cwms_ts_id => ?,
+                        p_override_protection => 'F', -- don't delete protected data.
+                        p_start_time => ?,
+                        p_end_time => ?,
+                        p_start_time_inclusive => 'T',
+                        p_end_time_inclusive => 'T',
+                        p_version_date => null,
+                        p_time_zone => null,
+                        p_date_times => null,
+                        p_max_version => 'T',
+                        p_ts_time_mask => 1, -- values only
+                        p_db_office_id => ?
+                    )
+                    }
+                """))
         {
             log.debug("Calling deleteTs for tsid '{}' for date range: {} to {}",
                       tsid, sdf.format(from), sdf.format(until));
-
-            CwmsDbTs cwmsDbTs = CwmsDbServiceLookup.buildCwmsDb(CwmsDbTs.class, conn);
-            cwmsDbTs.deleteTs(conn, dbOfficeId, tsid,
-                from, until, true, true,   // date range inclusive on both ends
-                null,                      // version date
-                null,                      // NavigableSet<Date> use to delete specific dates
-                true,                      // use latest version if version date is null (which it is)
-                1,                         // item mask. 1 means delete values only
-                "F");                      // Override Protection, F=do not delete protected data.
+            deleteStatement.setString(1, tsid);
+            deleteStatement.setDate(2, new java.sql.Date(from.getTime()));
+            deleteStatement.setDate(3, new java.sql.Date(until.getTime()));
+            deleteStatement.setString(4, dbOfficeId);
+            deleteStatement.execute();
         }
         catch(SQLException ex)
         {
@@ -1122,11 +1133,15 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 compDependsDAO.removeTsDependencies(tsid);
             }
         }
-        try (Connection conn = getConnection();)
+        try (Connection conn = getConnection();
+             var deleteStatement = conn.prepareCall("""
+                {call cwms_ts.delete_ts(p_cwms_ts_id => ?, p_delete_action => cwms_util.delete_all, p_db_office_id => ?)}
+             """))
         {
-            CwmsDbTs cwmsDbTs = CwmsDbServiceLookup.buildCwmsDb(CwmsDbTs.class, conn);
             log.debug("Deleting TSID '{}' from office ID={}", tsid.getUniqueString(), dbOfficeId);
-            cwmsDbTs.deleteAll(conn, dbOfficeId, tsid.getUniqueString());
+            deleteStatement.setString(1, tsid.getUniqueString());
+            deleteStatement.setString(2, dbOfficeId);
+            deleteStatement.execute();
             synchronized(cache)
             {
                 cache.remove(tsid.getKey());
@@ -1283,24 +1298,32 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
             }
         }
         String path = tsid.getUniqueString();
-        try (Connection conn = getConnection();)
+        try (Connection conn = getConnection();
+             var createStatement = conn.prepareCall("""
+                {call cwms_ts.create_ts_code(
+                    p_ts_code => ?,
+                    p_cwms_ts_id => ?,
+                    p_utc_offset => ?,
+                    p_interval_forward => null,
+                    p_interval_backward => null,
+                    p_versioned => 'F',
+                    p_active_flag => 'T',
+                    p_fail_if_exists => 'F',
+                    p_office_id => ?
+                ) }
+             """))
         {
-            CwmsDbTs cwmsDbTs = CwmsDbServiceLookup.buildCwmsDb(CwmsDbTs.class, conn);
             int utcOffset =
                 IntervalCodes.getIntervalSeconds(tsid.getInterval()) == 0 ?
                 HecConstants.NO_UTC_OFFSET : HecConstants.UNDEFINED_UTC_OFFSET;
             DbKey tsKey = Constants.undefinedId;
-
-            BigInteger tsCode = cwmsDbTs.createTsCodeBigInteger(
-                conn,
-                dbOfficeId,
-                path,   // 6-part path name
-                utcOffset, // utcOfficeMinutes
-                null,   // intervalForward
-                null,   // intervalBackward
-                false,  // versionFlag
-                true);  // active
-                tsKey = DbKey.createDbKey(tsCode.longValue());
+            createStatement.registerOutParameter(1, Types.NUMERIC);
+            createStatement.setString(2, path);
+            createStatement.setBigDecimal(3, BigDecimal.valueOf(utcOffset));
+            createStatement.setString(4, dbOfficeId);
+            createStatement.execute();
+            var tsCode = createStatement.getBigDecimal(1).toBigInteger();
+            tsKey = DbKey.createDbKey(tsCode.longValue());
             tsid.setKey(tsKey);
 
             refreshTsView();
