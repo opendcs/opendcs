@@ -122,7 +122,7 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
                 log.info("Creating screening '{}' param={}, paramType={}, dur={}, officeId={}",
                          screening.getScreeningName(), screening.getParamId(), screening.getParamTypeId(),
                          screening.getDurationId(), officeId);
-                executeProcedure(conn, "{call cwms_vt.create_screening_id(?,?,?,?,?,?)}",
+                doModify("call cwms_vt.create_screening_id(?,?,?,?,?,?)",
                     P_SCREENING_ID, P_SCREENING_ID_DESC, P_PARAMETER_ID,
                     P_PARAMETER_TYPE_ID, P_DURATION_ID, P_DB_OFFICE_ID);
 
@@ -137,7 +137,7 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
             {
                 log.info("Screening already exists with key={}, updating description",
                          screening.getScreeningCode());
-                updateDescription(conn, P_SCREENING_ID, P_SCREENING_ID_DESC, P_DB_OFFICE_ID);
+                updateDescription(P_SCREENING_ID, P_SCREENING_ID_DESC, P_DB_OFFICE_ID);
             }
 
             ArrayList<ScreeningCriteria> cpCriteriaArray = screening.getCriteriaSeasons();
@@ -161,9 +161,9 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     public void deleteScreening(Screening screening)
         throws DbIoException
     {
-        try (Connection conn = getConnection())
+        try
         {
-            executeProcedure(conn, "{call cwms_vt.delete_screening_id(?,?,?,?,?,?)}",
+            doModify("call cwms_vt.delete_screening_id(?,?,?,?,?,?)",
                 screening.getScreeningName(), screening.getParamId(), screening.getParamTypeId(),
                 screening.getDurationId(), "T", ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
@@ -771,11 +771,10 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     @Override
     public void unassignScreening(Screening screening, TimeSeriesIdentifier tsid) throws DbIoException
     {
-        try (Connection conn = getConnection())
+        try
         {
-            executeProcedure(conn,
-                "{call cwms_vt.unassign_screening_id(?,"
-                    + "cwms_t_cwms_ts_id_array(cwms_t_cwms_ts_id(?)),?,?)}",
+            doModify("call cwms_vt.unassign_screening_id(?,"
+                    + "cwms_t_cwms_ts_id_array(cwms_t_cwms_ts_id(?)),?,?)",
                 screening.getScreeningName(), tsid != null ? tsid.getUniqueString() : null,
                 tsid == null ? "T" : "F", ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
@@ -788,10 +787,10 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     @Override
     public void renameScreening(String oldId, String newId) throws DbIoException
     {
-        try (Connection conn = getConnection())
+        try
         {
             log.info("Renaming screening '{}' to '{}'", oldId, newId);
-            executeProcedure(conn, "{call cwms_vt.rename_screening_id(?,?,?)}",
+            doModify("call cwms_vt.rename_screening_id(?,?,?)",
                 oldId, newId, ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
         catch (SQLException ex)
@@ -804,9 +803,9 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
     public void updateScreeningDescription(String screeningId, String desc) throws DbIoException
     {
 
-        try (Connection conn = getConnection())
+        try
         {
-            updateDescription(conn, screeningId, desc, ((CwmsTimeSeriesDb)db).getDbOfficeId());
+            updateDescription(screeningId, desc, ((CwmsTimeSeriesDb)db).getDbOfficeId());
         }
         catch (SQLException ex)
         {
@@ -919,23 +918,10 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
         return arrays.add(conn.createOracleArray("CWMS_T_SCREEN_CRIT_ARRAY", criteria));
     }
 
-    private void updateDescription(Connection conn, String screeningId, String description, String officeId)
+    private void updateDescription(String screeningId, String description, String officeId)
         throws SQLException
     {
-        executeProcedure(conn, "{call cwms_vt.update_screening_id_desc(?,?,?)}",
+        doModify("call cwms_vt.update_screening_id_desc(?,?,?)",
             screeningId, description, officeId);
-    }
-
-    private void executeProcedure(Connection conn, String sql, String... parameters)
-        throws SQLException
-    {
-        try (var statement = conn.prepareCall(sql))
-        {
-            for (int i = 0; i < parameters.length; i++)
-            {
-                statement.setString(i + 1, parameters[i]);
-            }
-            statement.execute();
-        }
     }
 }
