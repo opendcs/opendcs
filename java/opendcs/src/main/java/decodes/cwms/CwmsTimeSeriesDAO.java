@@ -29,7 +29,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -835,9 +835,11 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         OracleConnection oraConn = conn.unwrap(OracleConnection.class);
         try
         {
+            
             var structArray =
                 tsvList.stream()
-                        .map(tsv -> new Object[]{new java.sql.Timestamp(tsv.dateTime.toEpochMilli()), tsv.value, tsv.qualityCode})
+                        // Use GMT here, Oracle gets confused when using UTC or the default which is "Etc/GMT" in java.
+                        .map(tsv -> new Object[]{tsv.dateTime.atZone(ZoneId.of("GMT")), tsv.value, tsv.qualityCode})
                         .map(tsvObj -> 
                         {
                             try
