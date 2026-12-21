@@ -26,7 +26,7 @@ jobs:
       - name: Build Compose services with GHA cache
         uses: docker/bake-action@v5
         with:
-          files: docker-compose.yml
+          files: docker-compose.yaml
           load: true
           set: |
             *.cache-from=type=gha
@@ -47,7 +47,7 @@ jobs:
         uses: docker/bake-action@v5
         with:
           files: |
-            ./docker-compose.yml
+            ./docker-compose.yaml
           load: true
           set: |
             *.cache-from=type=gha
@@ -71,7 +71,7 @@ jobs:
         uses: docker/bake-action@v5
         with:
           files: |
-            ./docker-compose.yml
+            ./docker-compose.yaml
           load: true
           set: |
             *.cache-from=type=gha
