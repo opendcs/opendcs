@@ -51,8 +51,6 @@ import lrgs.gui.DecodesInterface;
 
 import java.sql.PreparedStatement;
 
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfoImpl;
 import hec.data.RatingException;
 import hec.data.cwmsRating.RatingSet;
 import hec.lang.Const;
@@ -194,9 +192,7 @@ public class CwmsTimeSeriesDb extends TimeSeriesDb
 
 		if (conInfo == null )
 		{
-			conInfo = new CwmsConnectionInfo();
-			ConnectionLoginInfo loginInfo = new ConnectionLoginInfoImpl(dbUri, username, password, dbOfficeId);
-			conInfo.setLoginInfo(loginInfo);
+			conInfo = new CwmsConnectionInfo(dbUri, username, password, dbOfficeId);
 		}
 
 		pool = CwmsConnectionPool.getPoolFor(conInfo);
@@ -206,7 +202,7 @@ public class CwmsTimeSeriesDb extends TimeSeriesDb
 			{
 				log.info("Connected to DECODES CWMS Database {} as user {} with officeID={}",
 				         dbUri, username, dbOfficeId);
-
+				CwmsConnectionPool.initializeSession(conn, conInfo);
 				postConnectInit(appName, conn); // Make sure the versions and such are set
 				setupKeyGenerator();
 
@@ -1027,7 +1023,7 @@ public class CwmsTimeSeriesDb extends TimeSeriesDb
 	public Connection getConnection()
 	{
 		// Called from DAOs to get a new connection from the pool.
-		if (conInfo == null || conInfo.getLoginInfo() == null || pool == null)
+		if (conInfo == null || DbKey.isNull(conInfo.getDbOfficeCode()) || pool == null)
 		{
 			log.error("CwmsTimeSeriesDb.getConnection -- loginInfo is null! DB not initialized?");
 			throw new RuntimeException("Invalid sequence of events. Attempt to retrieve DB connection before information initialized.");
