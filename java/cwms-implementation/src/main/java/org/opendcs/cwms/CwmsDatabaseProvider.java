@@ -23,7 +23,6 @@ import decodes.sql.SqlDatabaseIO;
 import decodes.tsdb.BadConnectException;
 import decodes.util.DecodesException;
 import decodes.util.DecodesSettings;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfoImpl;
 
 @AutoService(DatabaseProvider.class)
 public class CwmsDatabaseProvider implements DatabaseProvider
@@ -42,12 +41,10 @@ public class CwmsDatabaseProvider implements DatabaseProvider
     {
         try
         {
-            CwmsConnectionInfo conInfo = new CwmsConnectionInfo();
-            ConnectionLoginInfoImpl info = new ConnectionLoginInfoImpl(settings.editDatabaseLocation,
+            CwmsConnectionInfo conInfo = new CwmsConnectionInfo(settings.editDatabaseLocation,
                                                                 credentials.getProperty("user", credentials.getProperty(("username"))),
                                                                 credentials.getProperty("password"),
                                                                 settings.CwmsOfficeId);
-            conInfo.setLoginInfo(info);
 
             DataSource dataSource = CwmsConnectionPool.getPoolFor(conInfo);
             return createDatabase(dataSource, settings);

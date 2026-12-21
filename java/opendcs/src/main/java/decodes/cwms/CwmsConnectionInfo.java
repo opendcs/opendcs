@@ -1,9 +1,6 @@
 package decodes.cwms;
 
-import java.sql.Connection;
-
 import decodes.sql.DbKey;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
 
 /**
  * Bean returned by CwmsTimeSeriesDb.getDbConnection().
@@ -11,11 +8,18 @@ import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
 public class CwmsConnectionInfo
 {
 	private DbKey dbOfficeCode = DbKey.NullKey;
-	private ConnectionLoginInfo loginInfo = null;
+	private final String dbUrl;
+	private final String username;
+	private final String password;
 	private String dbOfficePrivilege = null;
+	private final String office;
 
-	public CwmsConnectionInfo()
+	public CwmsConnectionInfo(String editDatabaseLocation, String username, String password, String cwmsOfficeId)
 	{
+		this.dbUrl = editDatabaseLocation;
+		this.username = username;
+		this.password = password;
+		this.office = cwmsOfficeId;
 	}
 
 	public DbKey getDbOfficeCode()
@@ -28,14 +32,24 @@ public class CwmsConnectionInfo
 		this.dbOfficeCode = dbOfficeCode;
 	}
 
-	public void setLoginInfo(ConnectionLoginInfo loginInfo)
+	public String getOffice()
 	{
-		this.loginInfo = loginInfo;
+		return this.office;
 	}
 
-	public ConnectionLoginInfo getLoginInfo()
+	public String getDbUrl()
 	{
-		return loginInfo;
+		return this.dbUrl;
+	}
+
+	public String getUsername()
+	{
+		return this.username;
+	}
+
+	public String getPassword()
+	{
+		return this.password;
 	}
 
 	public String getDbOfficePrivilege()
@@ -54,16 +68,12 @@ public class CwmsConnectionInfo
 		StringBuilder builder = new StringBuilder();
 		builder.append("CwmsConnectionInfo{");
 		builder.append("priv=").append(this.dbOfficePrivilege).append(",")
-		       .append("OfficeCode=").append(dbOfficeCode.getValue()).append(",")
-			   .append("loginInfo=");
-		if (loginInfo != null)
+		       .append("OfficeCode=").append(dbOfficeCode.getValue()).append(",");
+		if (!DbKey.isNull(dbOfficeCode))
 		{
-			String url = loginInfo.getUrl();
-			String user = loginInfo.getUser();
-			String office = loginInfo.getUserOfficeId();
 			builder.append("LoginInfo{")
-				   .append("url=").append(url).append(",")
-				   .append("user=").append(user).append(",")
+				   .append("url=").append(dbUrl).append(",")
+				   .append("user=").append(username).append(",")
 				   .append("officeId=").append(office);
 			builder.append("}");
 		}
@@ -86,8 +96,8 @@ public class CwmsConnectionInfo
 			CwmsConnectionInfo oc = (CwmsConnectionInfo)other;
 			return this.dbOfficeCode == oc.dbOfficeCode 
 				&& this.dbOfficePrivilege.equals(oc.dbOfficePrivilege)
-				&& this.loginInfo.getUrl().equals(oc.loginInfo.getUrl())
-				&& this.loginInfo.getUser().equals(oc.getLoginInfo().getUser());
+				&& this.dbUrl.equals(oc.dbUrl)
+				&& this.username.equals(oc.username);
 		}		
 	}
 
