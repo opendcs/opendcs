@@ -25,8 +25,10 @@ import decodes.cwms.CwmsTsId;
 import decodes.db.Database;
 import decodes.db.DatabaseException;
 import decodes.dbimport.DbImport;
+import decodes.sql.DbKey;
 import decodes.tsdb.DbIoException;
 import decodes.tsdb.ImportComp;
+import decodes.tsdb.NoSuchObjectException;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TsImporter;
 import decodes.util.DecodesSettings;
@@ -38,25 +40,27 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
-import jakarta.ws.rs.PathParam;
-import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import opendcs.dai.LoadingAppDAI;
+import opendcs.opentsdb.OpenTsdb;
+import org.opendcs.imports.ImportPreviewParser.ImportPreview;
+import org.opendcs.imports.ImportPreviewParser.InspectionException;
+import org.opendcs.imports.ImportPreviewParser;
 import org.opendcs.odcsapi.beans.ApiImportResult;
 import org.opendcs.odcsapi.dao.DbException;
 import org.opendcs.odcsapi.errorhandling.MissingParameterException;
 import org.opendcs.odcsapi.errorhandling.WebAppException;
 import org.opendcs.odcsapi.util.ApiConstants;
-import org.opendcs.imports.ImportPreviewParser;
-import org.opendcs.imports.ImportPreviewParser.ImportPreview;
-import org.opendcs.imports.ImportPreviewParser.InspectionException;
-import org.slf4j.Logger;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
+import org.slf4j.Logger;
 
 /**
  * Imports configuration, computations, and time series using content detection.
@@ -219,18 +223,22 @@ public final class ImportResources extends OpenDcsResource
         DbImport dbImport = new DbImport(db, false, keepOld, false, false, false,
                 null, null, null, null, List.of(file.toString()));
         dbImport.importDatabase();
-        return importResult(DECODES_IMPORT_TYPE, !dbImport.hasIssues(), dbImport.hasIssues()
-                ? ("Import completed with problems: " + String.join("; ", dbImport.getIssues()))
-                : "Import completed successfully.");
+        return xmlImportResult(DECODES_IMPORT_TYPE, dbImport.getIssues());
     }
 
     private ApiImportResult importComputations(boolean keepOld, boolean createTimeSeries, java.nio.file.Path file)
     {
         ImportComp importComp = new ImportComp(getLegacyTimeseriesDB(), createTimeSeries, keepOld, List.of(file.toString()));
         importComp.runApp();
-        return importResult(COMPUTATIONS_IMPORT_TYPE, !importComp.hasErrors(), importComp.hasErrors()
-                ? ("Import completed with problems: " + String.join("; ", importComp.getErrors()))
-                : "Import completed successfully.");
+        return xmlImportResult(COMPUTATIONS_IMPORT_TYPE, importComp.getErrors());
+    }
+
+    private static ApiImportResult xmlImportResult(String type, List<String> issues)
+    {
+        boolean success = issues.isEmpty();
+        return importResult(type, success, success
+                ? "Import completed successfully."
+                : "Import completed with problems:\n\n" + String.join("\n", issues));
     }
 
     private static ApiImportResult importResult(String type, boolean success, String message)
@@ -246,6 +254,17 @@ public final class ImportResources extends OpenDcsResource
     {
         TimeSeriesDb tsdb = getLegacyTimeseriesDB();
         DecodesSettings settings = DecodesSettings.instance();
+        if (tsdb instanceof OpenTsdb && DbKey.isNull(tsdb.getAppId()))
+        {
+            try (LoadingAppDAI apps = tsdb.makeLoadingAppDAO())
+            {
+                tsdb.setAppId(apps.lookupAppId("utility"));
+            }
+            catch (NoSuchObjectException ex)
+            {
+                throw new DbIoException("Time series import requires the utility loading application.", ex);
+            }
+        }
         int expected = TsImporter.scanForTsIds(file.toString()).size();
         int count = TsImporter.importTimeSeriesFile(tsdb, file.toString(), null,
                 TimeZone.getTimeZone(settings.sqlTimeZone), settings.siteNameTypePreference);
