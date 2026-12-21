@@ -1307,19 +1307,19 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                     p_interval_forward => null,
                     p_interval_backward => null,
                     p_versioned => 'F',
-                    p_active_flag => 'T',
+                    p_active_flag  => 'T',
                     p_fail_if_exists => 'F',
-                    p_office_id => ?
+                    p_office_id  => ?
                 ) }
              """))
         {
-            int utcOffset =
+            Number utcOffset =
                 IntervalCodes.getIntervalSeconds(tsid.getInterval()) == 0 ?
                 HecConstants.NO_UTC_OFFSET : HecConstants.UNDEFINED_UTC_OFFSET;
             DbKey tsKey = Constants.undefinedId;
             createStatement.registerOutParameter(1, Types.NUMERIC);
             createStatement.setString(2, path);
-            createStatement.setBigDecimal(3, BigDecimal.valueOf(utcOffset));
+            createStatement.setObject(3, utcOffset, Types.NUMERIC);
             createStatement.setString(4, dbOfficeId);
             createStatement.execute();
             var tsCode = createStatement.getBigDecimal(1).toBigInteger();
