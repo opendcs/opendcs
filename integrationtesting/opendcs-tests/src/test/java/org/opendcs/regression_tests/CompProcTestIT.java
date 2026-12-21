@@ -32,7 +32,6 @@ import org.slf4j.LoggerFactory;
 
 import decodes.sql.DbKey;
 import decodes.sql.KeyGenerator;
-import decodes.tsdb.CompFilter;
 import decodes.tsdb.ComputationApp;
 import decodes.tsdb.CpCompDependsUpdater;
 import decodes.tsdb.DataCollection;
@@ -214,8 +213,6 @@ public class CompProcTestIT extends AppTestBase
         {
             KeyGenerator keyGen = db.getKeyGenerator();
             DbKey appKey = laDAI.lookupAppId("compproc_regtest");
-            var filter = new CompFilter();
-            filter.setProcessId(appKey);
             var comp = compDAI.getComputationByName("regtest_inc-precip-hourly");
             TimeSeriesIdentifier tsIdInput = db.makeTsId("TESTSITE1.Precip-Cum.Inst.1Hour.0.test");
             DbKey inputKey = tsDAI.createTimeSeries(tsIdInput);
