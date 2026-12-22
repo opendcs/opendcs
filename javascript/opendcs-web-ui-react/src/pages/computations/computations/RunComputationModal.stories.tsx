@@ -303,3 +303,52 @@ export const RendersQualityFlags: Story = {
     expect(screen.getByText("12.25").closest("td")?.textContent).toBe("12.25");
   },
 };
+
+export const UnnamedOutputs: Story = {
+  parameters: {
+    msw: {
+      handlers: {
+        runComputation: http.get("/odcsapi/runcomputation", () => {
+          const sampleTime = "2026-06-01T00:00:00Z";
+          const results = {
+            tsIds: [{ key: 1 }, { key: 2 }],
+            data: [
+              {
+                tsid: { key: 1 },
+                values: [
+                  { sampleTime, value: null, flags: 1, flagsDisplay: "Missing" },
+                  { sampleTime, value: 99 },
+                ],
+              },
+              { tsid: { key: 2 }, values: [{ sampleTime, value: 42 }] },
+            ],
+          };
+          return new HttpResponse(
+            `event: Results\ndata: ${JSON.stringify(results)}\n\n`,
+            {
+              headers: { "Content-Type": "text/event-stream" },
+            },
+          );
+        }),
+      },
+    },
+  },
+  play: async ({ mount, parameters }) => {
+    await mount();
+    const { i18n } = parameters;
+    await userEvent.click(
+      await screen.findByRole("button", { name: i18n.t("computations:run.run") }),
+    );
+    const flag = await screen.findByText("Missing");
+    expect(flag).toHaveAttribute("title", "flags: 1");
+    expect(flag.closest("td")).toHaveTextContent("—");
+    expect(screen.queryByText("99")).toBeNull();
+    await waitFor(() => expect(screen.getByText("42")).toBeVisible());
+    expect(
+      screen.getAllByText(i18n.t("computations:run.unknown_ts"), {
+        exact: false,
+        selector: "th",
+      }),
+    ).toHaveLength(2);
+  },
+};
