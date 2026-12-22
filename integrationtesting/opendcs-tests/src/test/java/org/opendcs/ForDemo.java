@@ -1,10 +1,11 @@
 package org.opendcs;
 
 import org.junit.jupiter.api.Test;
+import org.opendcs.fixtures.AppTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-class ForDemo
+public class ForDemo extends AppTestBase
 {
     @Test
     void test_something()

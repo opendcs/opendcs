@@ -16,14 +16,18 @@ import java.util.Properties;
 import java.util.ServiceLoader;
 import java.util.concurrent.TimeUnit;
 
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.ExtensionContext.StoreScope;
 import org.junit.platform.commons.PreconditionViolationException;
 import org.junit.platform.commons.support.AnnotationSupport;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestPlan;
+import org.opendcs.ForDemo;
+import org.opendcs.ForDemo2;
 import org.opendcs.database.api.OpenDcsDatabase;
 import org.opendcs.fixtures.annotations.ComputationConfigurationRequired;
 import org.opendcs.fixtures.annotations.ConfiguredField;
@@ -32,6 +36,8 @@ import org.opendcs.fixtures.annotations.TsdbAppRequired;
 import org.opendcs.fixtures.configurations.cwms.CwmsOracleConfiguration;
 import org.opendcs.fixtures.helpers.BackgroundTsDbApp;
 import org.opendcs.fixtures.helpers.TestResources;
+import org.opendcs.fixtures.junit.Namespaces;
+import org.opendcs.fixtures.junit.Resources;
 import org.opendcs.fixtures.spi.Configuration;
 import org.opendcs.fixtures.spi.ConfigurationProvider;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
@@ -50,6 +56,7 @@ import uk.org.webcompere.systemstubs.properties.SystemProperties;
 import uk.org.webcompere.systemstubs.security.SystemExit;
 
 import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.opendcs.fixtures.assertions.Waiting.assertResultWithinTimeFrame;
 
@@ -67,9 +74,10 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     private boolean configError = false;
 
     @Override
-    public void beforeEach(ExtensionContext ctx) throws Exception
+    public void beforeEach(@NonNull ExtensionContext ctx) throws Exception
     {
-        assumeTrue(false);
+        configuration = ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP).get(Resources.CONFIGURATION, Configuration.class);
+        assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
         Method method = ctx.getRequiredTestMethod();
         Object testInstance = ctx.getRequiredTestInstance();
         setupStubs(ctx);
@@ -80,9 +88,10 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      * Perform initial or per test environment setup.
      */
     @Override
-    public void beforeAll(ExtensionContext ctx) throws Exception
+    public void beforeAll(@NonNull ExtensionContext ctx) throws Exception
     {
-        assumeTrue(false);
+        assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
+        fail(new Exception("I want the stack trace."));
         Object testInstance = ctx.getRequiredTestInstance();
         setupStubs(ctx);
         applyPerInstanceConfig(ctx);
@@ -95,20 +104,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      */
     private void setupStubs(ExtensionContext ctx) throws Exception
     {
-        exit = (SystemExit)getStub(ctx,SystemExit.class);
-        environment = (EnvironmentVariables)getStub(ctx,EnvironmentVariables.class);
-        properties = (SystemProperties)getStub(ctx,SystemProperties.class);
-
-        properties.setup();
-        environment.setup();
-        File userDir = configuration.getUserDir();
-        log.info("DCSTOOL_USERDIR="+userDir);
-        environment.set("DCSTOOL_USERDIR",userDir.getAbsolutePath());
-        properties.set("DCSTOOL_USERDIR",userDir.getAbsolutePath());
-        properties.set("INPUT_DATA",new File(TestResources.resourceDir,"/shared").getAbsolutePath());
-        properties.set("APP_NAME", "test-apps");
-        properties.set("logback.configurationFile", System.getProperty("DCSTOOL_HOME")+"/logback.xml");
-        configuration.getEnvironment().forEach((k,v) -> environment.set(k,v));
+        
     }
 
     /**
@@ -354,10 +350,11 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      * Reset environment, properties, DecodesSettings, etc;
      */
     @Override
-    public void afterAll(ExtensionContext ctx) throws Exception
+    public void afterAll(@NonNull ExtensionContext ctx) throws Exception
     {
-        EnvironmentVariables environment = (EnvironmentVariables)getStub(ctx,EnvironmentVariables.class);
-        SystemProperties properties = (SystemProperties)getStub(ctx,SystemProperties.class);
+        assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
+        EnvironmentVariables environment = getStub(ctx,EnvironmentVariables.class);
+        SystemProperties properties = getStub(ctx,SystemProperties.class);
         environment.teardown();
         properties.teardown();
         DecodesSettings settings = DecodesSettings.instance();
@@ -384,45 +381,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
         catch (IllegalAccessException | NoSuchFieldException | SecurityException ex)
         {
             throw new PreconditionViolationException("Unable to set required base parameters", ex);
-        }
-        if (configuration == null)
-        {
-            log.warn("CREATING CONFIGURATION");
-            String engine = System.getProperty("opendcs.test.engine");
-            if (engine == null)
-            {
-                throw new PreconditionViolationException("You must set the provide 'opendcs.test.engine' in a system property to run the tests against");
-            }
-
-            ServiceLoader<ConfigurationProvider> loader = ServiceLoader.load(ConfigurationProvider.class);
-            Iterator<ConfigurationProvider> configs = loader.iterator();
-
-            ConfigurationProvider configProvider = null;
-            while(configs.hasNext())
-            {
-                ConfigurationProvider configProviderTmp = configs.next();
-                if (engine.equals(configProviderTmp.getImplementation()))
-                {
-                    configProvider = configProviderTmp;
-                }
-            }
-            if (configProvider != null)
-            {
-                try
-                {
-                    File tmp = Files.createTempDirectory("configs-"+configProvider.getImplementation()).toFile();
-                    configuration = configProvider.getConfig(tmp);
-                }
-                catch (Exception ex)
-                {
-                    throw new PreconditionViolationException("Unable to initialize configuration.", ex);
-                }
-            }
-            else
-            {
-                throw new PreconditionViolationException("No implementation found for engine '" + engine + "'.");
-            }
-        }
+        }        
     }
 
     private TomcatServer startTomcat() throws Exception
@@ -482,7 +441,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 	}
 
     @Override
-    public void testPlanExecutionFinished(TestPlan testPlan)
+    public void testPlanExecutionFinished(@NonNull TestPlan testPlan)
     {
         try
         {
@@ -491,7 +450,6 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 runningApps.get(app).stop();
                 runningApps.remove(app);
             }
-            configuration.stop();
         }
         catch (Throwable t)
         {
@@ -509,30 +467,16 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      * @return The Stub Instance.
      * @throws Exception Stub can't be found for any reason
      */
-    private Object getStub(ExtensionContext ctx, Class<?> stubClass) throws Exception
+    private static @NonNull <T> T getStub(@NonNull ExtensionContext ctx, @NonNull Class<T> stubClass) throws Exception
     {
-
-        Optional<Object> exit = ctx.getTestInstance().map(testInstance ->
+        var store = ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP);
+        return store.get(switch (stubClass)
         {
-            List<Field> fields = AnnotationSupport.findAnnotatedFields(testInstance.getClass(),SystemStub.class);
-            for (Field f: fields)
-            {
-                try
-                {
-                    Object obj = f.get(testInstance);
-                    if (obj.getClass().equals(stubClass))
-                    {
-                        return obj;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    throw new PreconditionViolationException("Unable to acquire SystemExit Stub.", ex);
-                }
-            }
-            return null;
-        });
+            case Class<?> c when c == SystemExit.class -> Resources.EXIT_STUB;
+            case Class<?> c when c == SystemProperties.class -> Resources.PROPERTIES_STUB;
+            case Class<?> c when c == EnvironmentVariables.class -> Resources.ENVIRONMENT_STUB;
+            default -> throw new PreconditionViolationException("No stub for " + stubClass.getName());
 
-        return exit.orElseThrow(() -> new PreconditionViolationException("No SystemExit field annotated with @SystemStub are present."));
+        }, stubClass);
     }
 }
