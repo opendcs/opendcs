@@ -1,0 +1,15 @@
+{
+  "title": "Series temporales",
+  "view": "Ver {{name}}",
+  "delete": "Eliminar {{name}}",
+  "warning": "¿Eliminar {{name}}? Advertencia: Eliminar una serie temporal también puede afectar a las alarmas, los cálculos y otras funciones.",
+  "placeholder": "La eliminación aún no está disponible. No se ha eliminado ninguna serie temporal.",
+  "clear": "Borrar selección",
+  "plot_selected": "Graficar selección ({{count}})",
+  "start": "Inicio (UTC)",
+  "end": "Fin (UTC)",
+  "apply": "Aplicar",
+  "range": "La hora de inicio debe ser anterior a la hora de fin.",
+  "empty": "No hay lecturas en este intervalo.",
+  "error": "No se pudieron cargar los datos de la serie temporal."
+}

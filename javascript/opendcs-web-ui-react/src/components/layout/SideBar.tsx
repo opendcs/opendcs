@@ -21,6 +21,7 @@ export const SideBar = ({ open, onClose }: SideBarProps) => {
     "netlists",
     "presentations",
     "schedule",
+    "timeseries",
     "tsgroups",
     "administration",
   ]);
@@ -127,6 +128,14 @@ export const SideBar = ({ open, onClose }: SideBarProps) => {
             onClick={onClose}
           >
             {t("algorithms:algorithmsTitle")}
+          </Nav.Link>
+          <Nav.Link
+            as={Link}
+            to="/timeseries"
+            active={location.pathname === "/timeseries"}
+            onClick={onClose}
+          >
+            {t("timeseries:title")}
           </Nav.Link>
           <Nav.Link
             as={Link}
