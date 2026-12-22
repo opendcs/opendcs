@@ -1,11 +1,19 @@
 import type { ApiTimeSeriesIdentifier } from "opendcs-api";
-import { useState } from "react";
+import { lazy, memo, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatAbsolute, inputValueToDate } from "../../../components/controls/idTime";
 import { useTimeSeriesData } from "../../../queries/timeSeries";
-import { TimeSeriesPlot } from "./TimeSeriesPlot";
 import { groupByUnits, toDisplaySeries } from "./timeSeriesUtils";
 import { TimeSeriesTable } from "./TimeSeriesTable";
+
+function PlotError() {
+  const [t] = useTranslation("timeseries");
+  return <p role="alert">{t("plot_error")}</p>;
+}
+
+const TimeSeriesPlot = lazy(() =>
+  import("./TimeSeriesPlot").catch(() => ({ default: PlotError })),
+);
 
 export interface TimeSeriesViewerProps {
   identifiers: ApiTimeSeriesIdentifier[];
@@ -20,28 +28,27 @@ export function TimeSeriesViewer({
   initialDateRange,
 }: TimeSeriesViewerProps) {
   const [t] = useTranslation("timeseries");
-  const [range, setRange] = useState(() => {
+  const [{ start, end }, setRange] = useState(() => {
     const end = initialDateRange?.end ?? new Date();
     return {
-      start: inputTime(
-        initialDateRange?.start ?? new Date(end.getTime() - 7 * 86400000),
-      ),
-      end: inputTime(end),
+      start: initialDateRange?.start ?? new Date(end.getTime() - 7 * 86400000),
+      end,
     };
   });
-  const [draft, setDraft] = useState(range);
+  const [draft, setDraft] = useState(() => ({
+    start: inputTime(start),
+    end: inputTime(end),
+  }));
   const from = inputValueToDate(draft.start);
   const to = inputValueToDate(draft.end);
   const invalid = !from || !to || from >= to;
-  const start = inputValueToDate(range.start);
-  const end = inputValueToDate(range.end);
   return (
     <>
       <form
         className="d-flex gap-3 align-items-end flex-wrap my-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!invalid) setRange(draft);
+          if (!invalid) setRange({ start: from, end: to });
         }}
       >
         {(["start", "end"] as const).map((field) => (
@@ -62,14 +69,12 @@ export function TimeSeriesViewer({
         </button>
         {invalid && <span role="alert">{t("range")}</span>}
       </form>
-      {start && end && start < end && (
-        <Results identifiers={identifiers} start={start} end={end} />
-      )}
+      {start < end && <Results identifiers={identifiers} start={start} end={end} />}
     </>
   );
 }
 
-function Results({
+const Results = memo(function Results({
   identifiers,
   start,
   end,
@@ -98,14 +103,16 @@ function Results({
       {series.length > 0 && (
         <div className="row g-3">
           <div className="col-lg-7">
-            {Array.from(groups, ([unit, items]) => (
-              <TimeSeriesPlot
-                key={unit}
-                series={items}
-                start={start.getTime()}
-                end={end.getTime()}
-              />
-            ))}
+            <Suspense fallback={<p>{t("translation:loading_short")}</p>}>
+              {Array.from(groups, ([unit, items]) => (
+                <TimeSeriesPlot
+                  key={unit}
+                  series={items}
+                  start={start.getTime()}
+                  end={end.getTime()}
+                />
+              ))}
+            </Suspense>
           </div>
           <div className="col-lg-5">
             <TimeSeriesTable series={series} />
@@ -114,4 +121,4 @@ function Results({
       )}
     </>
   );
-}
+});

@@ -10,6 +10,7 @@
   "end": "End (UTC)",
   "apply": "Apply",
   "range": "Enter a start time earlier than the end time.",
+  "plot_error": "Unable to display chart.",
   "empty": "No readings in this time window.",
   "error": "Unable to load time series data."
 }

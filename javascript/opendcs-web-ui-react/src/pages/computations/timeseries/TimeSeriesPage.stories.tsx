@@ -25,28 +25,50 @@ const [almoFlow, almoElev, bendFlow] = catalog;
 const readings = [44, 43, 42, 45, 52, 61, 64, 59, 54, 49, 48, 46, 47, 49, 48];
 const readingsWithGap = [36, 36, 36, null, 48, 58, 62, 58, 54, 50, 50, 49, 51, 54, 54];
 
+function readingsHandler(dense = false) {
+  return http.get("/odcsapi/tsdata", ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const key = Number(params.get("key"));
+    const start = parseAbsolute(params.get("start"))!.getTime();
+    const end = parseAbsolute(params.get("end"))!.getTime();
+    const values = key === bendFlow.key ? readingsWithGap : readings;
+    const samples = dense ? Array<number>(101).fill(42) : values;
+    const offset = dense ? 0 : key;
+    const interval = (end - start) / (samples.length - 1);
+    const tsid = catalog.find((row) => row.key === key);
+    return HttpResponse.json({
+      tsid,
+      units: tsid?.storageUnits,
+      values: samples.map((value, i) => ({
+        sampleTime: new Date(start + interval * i).toISOString(),
+        value: value === null ? null : value + offset,
+        flagsDisplay: i === 1 ? "S(R+)" : undefined,
+      })),
+    });
+  });
+}
+
+async function hover(chart: HTMLElement, value: string, index?: number) {
+  await waitFor(() => expect(chart.querySelector(".nsewdrag")).toBeTruthy());
+  const area = chart.querySelector(".nsewdrag")!;
+  const target = index === undefined ? area : chart.querySelectorAll(".point")[index];
+  const rect = target.getBoundingClientRect();
+  await fireEvent.mouseMove(area, {
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+  });
+  await waitFor(() =>
+    expect(chart.querySelector(".hovertext")).toHaveTextContent(value),
+  );
+  return chart.querySelector(".hovertext");
+}
+
 const meta = {
   component: TimeSeriesPage,
   parameters: {
     msw: {
       handlers: {
-        tsData: http.get("/odcsapi/tsdata", ({ request }) => {
-          const params = new URL(request.url).searchParams;
-          const key = Number(params.get("key"));
-          const start = parseAbsolute(params.get("start"))!.getTime();
-          const end = parseAbsolute(params.get("end"))!.getTime();
-          const samples = key === bendFlow.key ? readingsWithGap : readings;
-          const interval = (end - start) / (samples.length - 1);
-          const tsid = catalog.find((row) => row.key === key);
-          return HttpResponse.json({
-            tsid,
-            units: tsid?.storageUnits,
-            values: samples.map((value, i) => ({
-              sampleTime: new Date(start + interval * i).toISOString(),
-              value: value === null ? null : value + key,
-            })),
-          });
-        }),
+        tsData: readingsHandler(),
         tsRefs: http.get("/odcsapi/tsrefs", () => HttpResponse.json(catalog)),
       },
     },
@@ -82,7 +104,17 @@ export const ViewSeries: Story = {
         name: i18n.t("timeseries:view", { name: almoFlow.uniqueString }),
       }),
     );
-    await canvas.findByRole("img", { name: almoFlow.uniqueString });
+    const chart = await canvas.findByRole(
+      "img",
+      { name: almoFlow.uniqueString },
+      { timeout: 5000 },
+    );
+    await waitFor(() => expect(chart.querySelectorAll(".point")).toHaveLength(15));
+    const flagged = await hover(chart, "144 cfs", 1);
+    await expect(flagged).toHaveTextContent("S(R+)");
+    await expect(flagged).toHaveTextContent(almoFlow.uniqueString);
+    await expect(flagged).toHaveTextContent("UTC");
+    await expect(await hover(chart, "143 cfs", 2)).not.toHaveTextContent("S(R+)");
     await expect(
       canvas.getByText(i18n.t("translation:date_time") + " (UTC)"),
     ).toBeVisible();
@@ -126,7 +158,7 @@ export const CustomWindow: Story = {
   play: async ({ canvas, userEvent, parameters }) => {
     const { i18n } = parameters;
     await canvas.findByText("2026-06-01 00:00:00");
-    await expect(canvas.getAllByRole("img")).toHaveLength(2);
+    await expect(await canvas.findAllByRole("img")).toHaveLength(2);
     const start = canvas.getByLabelText(i18n.t("timeseries:start"));
     const apply = canvas.getByRole("button", { name: i18n.t("timeseries:apply") });
     await fireEvent.change(start, { target: { value: "2026-06-09T00:00" } });
@@ -244,5 +276,13 @@ export const CatalogUnavailable: Story = {
   play: async ({ canvas }) => {
     await canvas.findByRole("img", { name: almoFlow.uniqueString });
     await expect(canvas.getByRole("alert")).toHaveTextContent(bendFlow.uniqueString);
+  },
+};
+
+export const DenseConstant: Story = {
+  parameters: { msw: { handlers: { tsData: readingsHandler(true) } } },
+  render: () => <TimeSeriesViewer identifiers={[almoFlow]} />,
+  play: async ({ canvas }) => {
+    await hover(await canvas.findByRole("img"), "42 cfs");
   },
 };

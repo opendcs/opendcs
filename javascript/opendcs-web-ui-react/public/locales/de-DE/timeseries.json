@@ -10,6 +10,7 @@
   "end": "Ende (UTC)",
   "apply": "Anwenden",
   "range": "Die Startzeit muss vor der Endzeit liegen.",
+  "plot_error": "Diagramm kann nicht angezeigt werden.",
   "empty": "Keine Messwerte in diesem Zeitraum.",
   "error": "Die Zeitreihendaten konnten nicht geladen werden."
 }

@@ -10,6 +10,7 @@
   "end": "Fin (UTC)",
   "apply": "Aplicar",
   "range": "La hora de inicio debe ser anterior a la hora de fin.",
+  "plot_error": "No se pudo mostrar el gráfico.",
   "empty": "No hay lecturas en este intervalo.",
   "error": "No se pudieron cargar los datos de la serie temporal."
 }
