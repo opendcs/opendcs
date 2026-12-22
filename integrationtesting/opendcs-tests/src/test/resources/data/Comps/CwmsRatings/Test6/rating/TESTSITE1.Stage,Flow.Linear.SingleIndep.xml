@@ -3,7 +3,7 @@
     xsi:noNamespaceSchemaLocation="http://www.hec.usace.army.mil/xmlSchema/cwms/Ratings.xsd">
     <rating-template office-id="SPK">
         <parameters-id>Stage;Flow</parameters-id>
-        <version>Linear</version>
+        <version>LinearPoints</version>
         <ind-parameter-specs>
             <ind-parameter-spec position="1">
                 <parameter>Stage</parameter>
@@ -16,8 +16,8 @@
         <description>Single Parameter rating used by the CwmsRatingSingleIndep integration test</description>
     </rating-template>
     <rating-spec office-id="SPK">
-        <rating-spec-id>TESTSITE1.Stage;Flow.Linear.SingleIndep</rating-spec-id>
-        <template-id>Stage;Flow.Linear</template-id>
+        <rating-spec-id>TESTSITE1.Stage;Flow.LinearPoints.SingleIndep</rating-spec-id>
+        <template-id>Stage;Flow.LinearPoints</template-id>
         <location-id>TESTSITE1</location-id>
         <version>SingleIndep</version>
         <source-agency />
@@ -35,7 +35,7 @@
         <description />
     </rating-spec>
     <simple-rating office-id="SPK">
-        <rating-spec-id>TESTSITE1.Stage;Flow.Linear.SingleIndep</rating-spec-id>
+        <rating-spec-id>TESTSITE1.Stage;Flow.LinearPoints.SingleIndep</rating-spec-id>
         <units-id>ft;cfs</units-id>
         <effective-date>2024-06-01T00:00:00Z</effective-date>
         <transition-start-date />
