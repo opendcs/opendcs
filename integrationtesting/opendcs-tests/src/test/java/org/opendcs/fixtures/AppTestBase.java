@@ -14,11 +14,10 @@ import uk.org.webcompere.systemstubs.jupiter.SystemStubsExtension;
 import uk.org.webcompere.systemstubs.properties.SystemProperties;
 import uk.org.webcompere.systemstubs.security.SystemExit;
 
-
 @ExtendWith(SystemStubsExtension.class)
 @ExtendWith(OpenDCSTestConfigExtension.class)
 @TestInstance(Lifecycle.PER_CLASS)
-public class AppTestBase
+public abstract class AppTestBase
 {
     @SystemStub
     protected final EnvironmentVariables environment = new EnvironmentVariables();

@@ -290,4 +290,10 @@ public class OpenDCSPGConfiguration implements Configuration
     {
         return true;
     }
+
+    @Override
+    public void close() throws Exception
+    {
+        log.info("Would close");
+    }
 }

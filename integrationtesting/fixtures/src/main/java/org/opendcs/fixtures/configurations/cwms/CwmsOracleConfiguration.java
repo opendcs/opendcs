@@ -356,4 +356,10 @@ public class CwmsOracleConfiguration implements Configuration
             throw new RuntimeException("Unable to retrieve Default Organization." ,ex); // NOSONAR - we just need to fail the tests
         }
     }
+
+    @Override
+    public void close() throws Exception
+    {
+        log.info("Would close");
+    }
 }

@@ -17,7 +17,7 @@ import uk.org.webcompere.systemstubs.security.SystemExit;
 /**
  * Baseline of a test implementation configuration
  */
-public interface Configuration
+public interface Configuration extends AutoCloseable
 {
     /**
      * Do any configuration or initialization options that affect the system.

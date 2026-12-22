@@ -25,7 +25,7 @@ import uk.org.webcompere.systemstubs.security.SystemExit;
  */
 public class XmlConfiguration implements Configuration
 {
-    private static final Logger logger = Logger.getLogger(XmlConfiguration.class.getName());
+    private static final Logger log = Logger.getLogger(XmlConfiguration.class.getName());
 
     public static final String NAME = "OpenDCS-XML";
 
@@ -120,5 +120,11 @@ public class XmlConfiguration implements Configuration
             }
             return databases;
         }
+    }
+
+    @Override
+    public void close() throws Exception
+    {
+        log.info("Would close");
     }
 }

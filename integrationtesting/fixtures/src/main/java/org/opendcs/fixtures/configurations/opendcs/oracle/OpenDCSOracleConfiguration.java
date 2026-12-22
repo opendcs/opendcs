@@ -319,4 +319,10 @@ public class OpenDCSOracleConfiguration implements Configuration
             return databases;
         }
     }
+
+    @Override
+    public void close() throws Exception
+    {
+        log.info("Would close");
+    }
 }

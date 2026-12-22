@@ -63,8 +63,8 @@ jsr305 = "3.0.2"
 openapitools-databind-nullable = "0.2.11"
 
 #test deps
-junit = "6.0.2"
-junit-launcher = "6.0.2"
+junit = "6.1.0"
+junit-launcher = "6.1.0"
 hamcrest = "3.0"
 commons-io = "2.11.0"
 derby = "10.17.1.0"
