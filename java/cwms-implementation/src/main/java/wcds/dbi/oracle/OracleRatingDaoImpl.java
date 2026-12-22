@@ -1,3 +1,18 @@
+/*
+* Where Applicable, Copyright 2026 OpenDCS Consortium and/or its contributors
+*
+* Licensed under the Apache License, Version 2.0 (the "License"); you may not
+* use this file except in compliance with the License. You may obtain a copy
+* of the License at
+*
+*   http://www.apache.org/licenses/LICENSE-2.0
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+* WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+* License for the specific language governing permissions and limitations
+* under the License.
+*/
 package wcds.dbi.oracle;
 
 import java.sql.Array;
@@ -7,21 +22,21 @@ import java.sql.Types;
 import java.util.ArrayList;
 
 import org.opendcs.database.api.OpenDcsDataRuntimeException;
-import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.opendcs.utils.sql.SqlArrayResources;
-import org.slf4j.Logger;
 
 import oracle.jdbc.OracleConnection;
 
 /**
  * Rough implementation to handle ditching the JOOQ dependencies.
  * Conviently, for this purpose, there's no type checking in ReferenceRating
- * 
+ *
+ * This is slated to be replaced by appropriate updates and implementation classes
+ * within the new opendcs-ratings, once there is an actual release.
+ *
  * OracleratingDaoImpl
  */
 public class OracleRatingDaoImpl
 {
-    private static final Logger log = OpenDcsLoggerFactory.getLogger();
     private final Connection conn;
     private final OracleConnection oraConn;
 
@@ -89,11 +104,34 @@ public class OracleRatingDaoImpl
         }
     }
 
+    /**
+     * Bind a list of doubles to an appropriate Sql Array instance.
+     * Values need to be converted to the non-primitive type before getting assigned to the array.
+     *
+     * @param conn active OracleConnection
+     * @param values
+     * @return java.sql.Array instance to use in the setArray call.
+     * @throws SQLException
+     */
     private static Array createValuesArray(OracleConnection conn, double[] values) throws SQLException
     {
-        return conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB", values);
+        Double[] bindValues = new Double[values.length];
+        for (int i = 0; i < values.length; i++)
+        {
+            bindValues[i] = values[i];
+        }
+        return conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB", bindValues);
     }
 
+    /**
+     * Bind a list of lists of doubles to an appropriate Sql Array instance.
+     * Values need to be converted to the non-primitive type before getting assigned to the array.
+     *
+     * @param conn active OracleConnection
+     * @param values
+     * @return java.sql.Array instance to use in the setArray call.
+     * @throws SQLException
+     */
     private static Array createValuesArray(OracleConnection conn, double[][] values) throws SQLException
     {
         var structList = new ArrayList<Array>();
@@ -103,18 +141,35 @@ public class OracleRatingDaoImpl
             for (int j = 0; j < values[i].length; j++)
             {
                 row[j] = values[i][j];
-            }            
+            }
             var inputs = conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB", row);
             structList.add(inputs);
         }
         return conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB_TAB_T", structList.toArray());
     }
 
+    /**
+     * Create a java.sql.Array for the Units list.
+     * @param conn active OracleConnection instance
+     * @param units
+     * @return java.sql.Array instance to use in the setArray call
+     * @throws SQLException
+     */
     private static Array createUnitsArray(OracleConnection conn, String[] units) throws SQLException
     {
         return conn.createOracleArray("CWMS_20.CWMS_T_STR_TAB", units);
     }
 
+    /**
+     * Create a java.sql.Array for the value times.
+     *
+     * The method data type expect a list of java.sql.Date objects.
+     *
+     * @param conn active OracleConnection instance
+     * @param times
+     * @return java.sql.Array instance to use in the setArray call
+     * @throws SQLException
+     */
     private static Array createTimesArray(OracleConnection conn, long[] times) throws SQLException
     {
         java.sql.Date[] dates = new java.sql.Date[times.length];
