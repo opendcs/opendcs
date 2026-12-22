@@ -989,8 +989,6 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         }
 
         String tsid = cts.getTimeSeriesIdentifier().getUniqueString();
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
         try (Connection conn = getConnection();
              var deleteStatement = conn.prepareCall("""
                 {call
@@ -1002,7 +1000,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                         p_start_time_inclusive => 'T',
                         p_end_time_inclusive => 'T',
                         p_version_date => null,
-                        p_time_zone => null,
+                        p_time_zone => 'UTC',
                         p_date_times => null,
                         p_max_version => 'T',
                         p_ts_item_mask => 1, -- values only
@@ -1012,7 +1010,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 """))
         {
             log.debug("Calling deleteTs for tsid '{}' for date range: {} to {}",
-                      tsid, sdf.format(from), sdf.format(until));
+                      tsid, from, until);
             deleteStatement.setString(1, tsid);
             deleteStatement.setDate(2, new java.sql.Date(from.getTime()));
             deleteStatement.setDate(3, new java.sql.Date(until.getTime()));
@@ -1021,10 +1019,10 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
         }
         catch(SQLException ex)
         {
-            log.atWarn()
-               .setCause(ex)
-               .log("deleteTimeSeriesRange - Error in CwmsDbTs.deleteTs for tsid '{}' from {} to {}.",
-                       tsid, sdf.format(from), sdf.format(until));
+            throw new DbIoException(
+                String.format("Unable to delete values for tsid '%s' from %s to %s.",
+                              tsid, from, until), ex
+            );
         }
 
     }
