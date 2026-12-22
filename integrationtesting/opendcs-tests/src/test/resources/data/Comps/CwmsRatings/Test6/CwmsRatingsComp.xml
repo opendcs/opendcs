@@ -10,7 +10,7 @@
     <AlgoParm roleName="indep"><ParmType>i</ParmType></AlgoParm>
     <AlgoParm roleName="dep"><ParmType>o</ParmType></AlgoParm>
   </Algorithm>
-  <!-- TESTSITE1.Stage;Flow.Linear.SingleVar is the one variable rating: the spec ID the
+  <!-- TESTSITE1.Stage;Flow.LinearPoints.SingleIndep is the one variable rating: the spec ID the
        algorithm builds is {location}.{indep data type};{dep data type}.{templateVersion}.{specVersion},
        so the stage input, the flow output and the two properties below have to agree with
        the stored rating spec. -->  
@@ -21,7 +21,7 @@
     <LastModified>2026-11-02 12:00:00 PDT</LastModified>
     <ValidStart>2024-06-13 00:00:00 UTC</ValidStart>
     <ValidEnd>2024-06-14 00:00:00 UTC</ValidEnd>
-    <CompProperty name="templateVersion">Linear</CompProperty>
+    <CompProperty name="templateVersion">LinearPoints</CompProperty>
     <CompProperty name="specVersion">SingleIndep</CompProperty>
     <CompProperty name="indep_MISSING">fail</CompProperty>
     <CompProperty name="indep_EU">cfs</CompProperty>
