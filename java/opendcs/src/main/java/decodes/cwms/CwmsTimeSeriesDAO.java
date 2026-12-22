@@ -1005,7 +1005,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                         p_time_zone => null,
                         p_date_times => null,
                         p_max_version => 'T',
-                        p_ts_time_mask => 1, -- values only
+                        p_ts_item_mask => 1, -- values only
                         p_db_office_id => ?
                     )
                     }
