@@ -113,8 +113,8 @@ public class CwmsReverseRatingSingleIndep extends decodes.tsdb.algo.AW_Algorithm
         }
 
         specId = specLocation + "."
-            + indepTsid.getDataType().getCode() + ";"
-            + depParmRef.compParm.getDataType().getCode() + "."
+            + depParmRef.compParm.getDataType().getCode() + ";"
+            + indepTsid.getDataType().getCode() + "."
             + templateVersion + "." + specVersion;
 
         // Retrieve the RatingSet object
