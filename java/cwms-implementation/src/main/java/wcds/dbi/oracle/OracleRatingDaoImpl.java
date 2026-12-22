@@ -33,7 +33,7 @@ import oracle.jdbc.OracleConnection;
  * This is slated to be replaced by appropriate updates and implementation classes
  * within the new opendcs-ratings, once there is an actual release.
  *
- * OracleratingDaoImpl
+ * OracleRatingDaoImpl
  */
 public class OracleRatingDaoImpl
 {
