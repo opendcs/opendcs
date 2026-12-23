@@ -4,16 +4,12 @@ import java.io.File;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Properties;
-import java.util.ServiceLoader;
 import java.util.concurrent.TimeUnit;
 
 import org.jspecify.annotations.NonNull;
@@ -39,7 +35,6 @@ import org.opendcs.fixtures.helpers.TestResources;
 import org.opendcs.fixtures.junit.Namespaces;
 import org.opendcs.fixtures.junit.Resources;
 import org.opendcs.fixtures.spi.Configuration;
-import org.opendcs.fixtures.spi.ConfigurationProvider;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
 import decodes.db.Database;
@@ -51,12 +46,10 @@ import jakarta.ws.rs.core.Response;
 import lrgs.gui.DecodesInterface;
 import uk.org.webcompere.systemstubs.ThrowingRunnable;
 import uk.org.webcompere.systemstubs.environment.EnvironmentVariables;
-import uk.org.webcompere.systemstubs.jupiter.SystemStub;
 import uk.org.webcompere.systemstubs.properties.SystemProperties;
 import uk.org.webcompere.systemstubs.security.SystemExit;
 
 import static io.restassured.RestAssured.given;
-import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.opendcs.fixtures.assertions.Waiting.assertResultWithinTimeFrame;
 
@@ -64,19 +57,16 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 {
     private static final Logger log = OpenDcsLoggerFactory.getLogger();
 
-    private static Configuration configuration = null;
     private static TomcatServer tomcatInstance = null;
     private static Map<String,BackgroundTsDbApp<? extends TsdbAppTemplate>> runningApps = new HashMap<>();
 
     private SystemExit exit = null;
     private EnvironmentVariables environment = null;
     private SystemProperties properties = null;
-    private boolean configError = false;
 
     @Override
     public void beforeEach(@NonNull ExtensionContext ctx) throws Exception
     {
-        configuration = ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP).get(Resources.CONFIGURATION, Configuration.class);
         assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
         Method method = ctx.getRequiredTestMethod();
         Object testInstance = ctx.getRequiredTestInstance();
@@ -91,20 +81,22 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     public void beforeAll(@NonNull ExtensionContext ctx) throws Exception
     {
         assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
-        fail(new Exception("I want the stack trace."));
+        final var configuration = getConfiguration(ctx);
         Object testInstance = ctx.getRequiredTestInstance();
         setupStubs(ctx);
         applyPerInstanceConfig(ctx);
-        assignFields(testInstance);
+        assignFields(testInstance, configuration);
     }
 
     /**
      * Retrieve the stub instances and make sure the environments
      * are appropriately setup.
      */
-    private void setupStubs(ExtensionContext ctx) throws Exception
+    private void setupStubs(@NonNull ExtensionContext ctx) throws Exception
     {
-        
+        this.properties = getStub(ctx, SystemProperties.class);
+        this.exit = getStub(ctx, SystemExit.class);
+        this.environment = getStub(ctx, EnvironmentVariables.class);
     }
 
     /**
@@ -119,14 +111,13 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      */
     private void applyPerInstanceConfig(ExtensionContext ctx) throws Exception
     {
-        if (!configuration.isRunning() && !configError)
-        {
+        final var configuration = getConfiguration(ctx);
+        
             try
             {
-                configuration.start(exit, environment, properties);
-                if (configuration.supportsRestApi())
+                if (configuration.supportsRestApi() && tomcatInstance == null)
                 {
-                    tomcatInstance = startTomcat();
+                    tomcatInstance = startTomcat(configuration);
                     RestAssured.baseURI = "http://localhost";
                     RestAssured.port = tomcatInstance.getPort();
                     RestAssured.basePath = "odcsapi";
@@ -139,15 +130,9 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 log.atError()
                    .setCause(t)
                    .log("Unable to initialize configuration.");
-                configError = true;
                 throw new Exception(t);
             }
-        }
-        else if (configError)
-        {
-            log.warn("Skipping 2nd attempt to start database.");
-        }
-
+        
         log.info("Initializing decodes.");
         DecodesSettings settings = DecodesSettings.instance();
         Properties props = new Properties();
@@ -183,6 +168,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     private void startOrCheckApplications(Object testInstance, Method testMethod, ExtensionContext ctx, EnvironmentVariables environment,
             SystemProperties properties, SystemExit exit) throws Exception
     {
+        final var configuration = getConfiguration(ctx);
         log.info("Starting or Checking required applications.");
         ArrayList<TsdbAppRequired> requiredApps = new ArrayList<>();
         TsdbAppRequired apps[] = testInstance.getClass().getAnnotationsByType(TsdbAppRequired.class);
@@ -205,7 +191,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 log.info("Starting Application " + app.appName() + "{" + app.app().getName()+"}");
                 runningApp = BackgroundTsDbApp.forApp(
                                 app.app(),app.appName(),configuration.getPropertiesFile(),
-                                setupLog(app.appName()+".log"),environment
+                                setupLog(app.appName()+".log", configuration),environment
                             );
                 runningApps.put(app.appName(),runningApp);
             }
@@ -221,10 +207,11 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 
     /**
      * Handle assigning configured fields
-     * @param testInstance
+     * @param testInstance current test
+     * @param configuration current configuration
      * @throws Exception
      */
-    private void assignFields(Object testInstance) throws Exception
+    private void assignFields(Object testInstance, Configuration configuration) throws Exception
     {
         final List<Field> fields = AnnotationSupport.findAnnotatedFields(testInstance.getClass(),ConfiguredField.class);
         for (Field f: fields)
@@ -279,6 +266,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      */
     private void setupDecodesTestData(Object testInstance, Method testMethod, ExtensionContext ctx, EnvironmentVariables env, SystemProperties properties, SystemExit exit) throws Exception
     {
+        final var configuration = getConfiguration(ctx);
         DecodesConfigurationRequired decodesConfig = testInstance.getClass().getAnnotation(DecodesConfigurationRequired.class);
         ArrayList<String> files = new ArrayList<>();
         if (decodesConfig != null)
@@ -299,7 +287,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 
         if (!files.isEmpty())
         {
-           Programs.DbImport(setupLog("decodes-setup.log"), configuration.getPropertiesFile(), env, exit, properties, files.toArray(new String[0]));
+           Programs.DbImport(setupLog("decodes-setup.log", configuration), configuration.getPropertiesFile(), env, exit, properties, files.toArray(new String[0]));
         }
     }
 
@@ -314,6 +302,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     private void setupComputationTestData(Object testInstance, Method testMethod, ExtensionContext ctx, EnvironmentVariables env,
                                           SystemProperties properties, SystemExit exit) throws Exception
     {
+        final var configuration = getConfiguration(ctx);
         ComputationConfigurationRequired compConfig = testInstance.getClass().getAnnotation(ComputationConfigurationRequired.class);
         ArrayList<String> files = new ArrayList<>();
         if (compConfig != null)
@@ -335,15 +324,21 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 
         if (!files.isEmpty())
         {
-            Programs.CompImport(setupLog("computation-setup.log"), configuration.getPropertiesFile(), env, exit, files.toArray(new String[0]));
+            Programs.CompImport(setupLog("computation-setup.log", configuration), configuration.getPropertiesFile(), env, exit, files.toArray(new String[0]));
         }
     }
     /**
      * Save a little typing to generate a log name in the test data setup handlers.
      * @return
      */
-    private File setupLog(String logName) {
+    private File setupLog(String logName, Configuration configuration)
+    {
         return new File(configuration.getUserDir(),"/" + logName);
+    }
+
+    private Configuration getConfiguration(ExtensionContext ctx)
+    {
+        return ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP).get(Resources.CONFIGURATION, Configuration.class);
     }
 
     /**
@@ -369,7 +364,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     }
 
     @Override
-    public void testPlanExecutionStarted(TestPlan testPlan)
+    public void testPlanExecutionStarted(@NonNull TestPlan testPlan)
     {
         log.info("All tests are starting.");
         try
@@ -384,7 +379,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
         }        
     }
 
-    private TomcatServer startTomcat() throws Exception
+    private TomcatServer startTomcat(Configuration configuration) throws Exception
 	{
         // TODO: Move to individual configuration
         if(CwmsOracleConfiguration.NAME.equals(configuration.getName()))

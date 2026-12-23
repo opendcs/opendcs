@@ -86,8 +86,8 @@ public class OpenDcsSessionListener implements LauncherSessionListener
         public void executionStarted(@NonNull TestIdentifier testIdentifier)
         {
             log.info("{}: Current State {}", testIdentifier.getDisplayName(), configState.get());
-            if (testIdentifier.isTest()) 
-            {
+            // if (testIdentifier.isTest()) 
+            // {
                 log.info("Checking {}", testIdentifier.getDisplayName());
                 assumeTrue(configState.get() != SETUP_STATE.FAILED);
                 if (configState.get() == SETUP_STATE.RUNNING)
@@ -143,7 +143,11 @@ public class OpenDcsSessionListener implements LauncherSessionListener
                     lock.unlock();
                 }
                 log.info("end of execution started.");
-            }   
+            // }
+            // else
+            // {
+            //     log.info("Not a test?");
+            // }
         }
     }
 
