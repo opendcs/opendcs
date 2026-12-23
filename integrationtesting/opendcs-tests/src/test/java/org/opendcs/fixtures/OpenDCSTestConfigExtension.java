@@ -1,17 +1,12 @@
 package org.opendcs.fixtures;
 
 import java.io.File;
-import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Properties;
-import java.util.concurrent.TimeUnit;
-
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -29,7 +24,6 @@ import org.opendcs.fixtures.annotations.ComputationConfigurationRequired;
 import org.opendcs.fixtures.annotations.ConfiguredField;
 import org.opendcs.fixtures.annotations.DecodesConfigurationRequired;
 import org.opendcs.fixtures.annotations.TsdbAppRequired;
-import org.opendcs.fixtures.configurations.cwms.CwmsOracleConfiguration;
 import org.opendcs.fixtures.helpers.BackgroundTsDbApp;
 import org.opendcs.fixtures.helpers.TestResources;
 import org.opendcs.fixtures.junit.Namespaces;
@@ -41,23 +35,19 @@ import decodes.db.Database;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TsdbAppTemplate;
 import decodes.util.DecodesSettings;
-import io.restassured.RestAssured;
-import jakarta.ws.rs.core.Response;
 import lrgs.gui.DecodesInterface;
 import uk.org.webcompere.systemstubs.ThrowingRunnable;
 import uk.org.webcompere.systemstubs.environment.EnvironmentVariables;
 import uk.org.webcompere.systemstubs.properties.SystemProperties;
 import uk.org.webcompere.systemstubs.security.SystemExit;
 
-import static io.restassured.RestAssured.given;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
-import static org.opendcs.fixtures.assertions.Waiting.assertResultWithinTimeFrame;
+
 
 public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEachCallback, AfterAllCallback, TestExecutionListener
 {
     private static final Logger log = OpenDcsLoggerFactory.getLogger();
 
-    private static TomcatServer tomcatInstance = null;
     private static Map<String,BackgroundTsDbApp<? extends TsdbAppTemplate>> runningApps = new HashMap<>();
 
     private SystemExit exit = null;
@@ -67,7 +57,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     @Override
     public void beforeEach(@NonNull ExtensionContext ctx) throws Exception
     {
-        assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
+        //assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
         Method method = ctx.getRequiredTestMethod();
         Object testInstance = ctx.getRequiredTestInstance();
         setupStubs(ctx);
@@ -80,12 +70,12 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     @Override
     public void beforeAll(@NonNull ExtensionContext ctx) throws Exception
     {
-        assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
+        //assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
         final var configuration = getConfiguration(ctx);
         Object testInstance = ctx.getRequiredTestInstance();
         setupStubs(ctx);
         applyPerInstanceConfig(ctx);
-        assignFields(testInstance, configuration);
+        assignFields(ctx, testInstance, configuration);
     }
 
     /**
@@ -180,11 +170,12 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 
     /**
      * Handle assigning configured fields
+     * @param ctx Junit Extension Context object
      * @param testInstance current test
      * @param configuration current configuration
      * @throws Exception
      */
-    private void assignFields(Object testInstance, Configuration configuration) throws Exception
+    private void assignFields(@NonNull ExtensionContext ctx, Object testInstance, Configuration configuration) throws Exception
     {
         final List<Field> fields = AnnotationSupport.findAnnotatedFields(testInstance.getClass(),ConfiguredField.class);
         for (Field f: fields)
@@ -193,8 +184,21 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
             {
                 if( f.getType().equals(Configuration.class))
                 {
-                    f.setAccessible(true);
-                    f.set(testInstance,configuration);
+                    setField(f, testInstance, configuration);
+                    
+                }
+                else if (f.getType().equals(SystemProperties.class))
+                {
+                    setField(f, testInstance, this.properties);
+                }
+                else if (f.getType().equals(EnvironmentVariables.class))
+                {
+                    setField(f, testInstance, this.environment);
+                }
+                else if (f.getType().equals(SystemExit.class))
+                {
+                    log.info("Setting field {} with instance of {} -> {}", f, f.getType(), this.exit);
+                    setField(f, testInstance, this.exit);
                 }
                 else if (f.getType().equals(TimeSeriesDb.class) && configuration.isRunning())
                 {
@@ -204,7 +208,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 else if (f.getType().equals(Database.class) && configuration.isRunning())
                 {
                     f.setAccessible(true);
-                    withEnvProps(() -> f.set(testInstance,configuration.getDecodesDatabase()));
+                    withEnvProps(() -> f.set(testInstance, configuration.getDecodesDatabase()));
                 }
                 else if (f.getType().equals(OpenDcsDatabase.class) && configuration.isRunning())
                 {
@@ -214,7 +218,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 else if (f.getType().equals(TomcatServer.class) && configuration.isRunning())
                 {
                     f.setAccessible(true);
-                    withEnvProps(() -> f.set(testInstance, tomcatInstance));
+                    withEnvProps(() -> f.set(testInstance, getApi(ctx)));
                 }
             }
             catch (Throwable ex)
@@ -222,6 +226,12 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 throw new PreconditionViolationException("Unable to assign configuration to field.", ex);
             }
         }
+    }
+
+    private static <T> void setField(Field f, Object testInstance, T object) throws IllegalArgumentException, IllegalAccessException
+    {
+        f.setAccessible(true);
+        f.set(testInstance, object);
     }
 
     private void withEnvProps(ThrowingRunnable runnable) throws Exception
@@ -383,16 +393,27 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      * @return The Stub Instance.
      * @throws Exception Stub can't be found for any reason
      */
-    private static @NonNull <T> T getStub(@NonNull ExtensionContext ctx, @NonNull Class<T> stubClass) throws Exception
+    public static @NonNull <T> T getStub(@NonNull ExtensionContext ctx, @NonNull Class<T> stubClass) throws Exception
     {
         var store = ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP);
-        return store.get(switch (stubClass)
+        var ret = store.get(switch (stubClass)
         {
             case Class<?> c when c == SystemExit.class -> Resources.EXIT_STUB;
             case Class<?> c when c == SystemProperties.class -> Resources.PROPERTIES_STUB;
             case Class<?> c when c == EnvironmentVariables.class -> Resources.ENVIRONMENT_STUB;
-            default -> throw new PreconditionViolationException("No stub for " + stubClass.getName());
+            default -> "invalid";
 
         }, stubClass);
+        if (ret == null)
+        {
+            throw new PreconditionViolationException("No stub for " + stubClass.getName());
+        }
+        return ret;
+    }
+
+    private static TomcatServer getApi(@NonNull ExtensionContext ctx)
+    {
+        var store = ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.API_SETUP);
+        return store.get(Resources.API_INSTANCE, TomcatServer.class);
     }
 }

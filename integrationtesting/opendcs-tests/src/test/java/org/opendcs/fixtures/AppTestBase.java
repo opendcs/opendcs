@@ -2,6 +2,7 @@ package org.opendcs.fixtures;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,14 +20,14 @@ import uk.org.webcompere.systemstubs.security.SystemExit;
 @TestInstance(Lifecycle.PER_CLASS)
 public abstract class AppTestBase
 {
-    @SystemStub
-    protected final EnvironmentVariables environment = new EnvironmentVariables();
+    @ConfiguredField
+    protected EnvironmentVariables environment;
 
-    @SystemStub
-    protected final SystemProperties properties = new SystemProperties();
+    @ConfiguredField
+    protected SystemProperties properties;
 
-    @SystemStub
-    protected final SystemExit exit = new SystemExit();
+    @ConfiguredField
+    protected SystemExit exit;
 
     @ConfiguredField
     protected Configuration configuration;

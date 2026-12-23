@@ -1,5 +1,6 @@
 package org.opendcs.fixtures.junit;
 
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
 
 /**
@@ -9,5 +10,6 @@ import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
  */
 public interface Namespaces
 {
-    static Namespace OPENDCS_SETUP = Namespace.create("TEST");
+    static @NonNull Namespace OPENDCS_SETUP = Namespace.create("OpenDcsSetup");
+    static @NonNull Namespace API_SETUP = Namespace.create("ApiSetup");
 }

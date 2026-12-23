@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.opendcs.fixtures.AppTestBase;
 import org.opendcs.fixtures.annotations.DecodesConfigurationRequired;
+import org.opendcs.fixtures.helpers.SystemHelpers;
 import org.opendcs.fixtures.helpers.TestResources;
 import org.opendcs.fixtures.spi.Configuration;
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
@@ -47,9 +48,12 @@ public class DecodesTest extends AppTestBase
         log.info("Loading platform, routing spec, etc.");
 
         String output = SystemStubs.tapSystemOut(
-                            () -> exit.execute(() ->
-                                RoutingSpecThread.main(
-                                    args("-l",logFile.getAbsolutePath(),"-d3",specName)
+                            () -> SystemHelpers.withEnvProps(
+                                properties, environment, 
+                                () -> exit.execute(() ->
+                                    RoutingSpecThread.main(
+                                        args("-l",logFile.getAbsolutePath(),"-d3",specName)
+                                    )
                                 )
                             )
                         );
