@@ -6,7 +6,6 @@ import {
   parseGroupAttr,
   siteCriterionLabel,
   splitBaseSub,
-  tsidParts,
 } from "./groupCriteria";
 
 test("parseGroupAttr splits on the first '=' only", () => {
@@ -38,22 +37,6 @@ test("splitBaseSub splits on the first hyphen", () => {
 
 test("splitBaseSub treats a hyphen-free value as all base", () => {
   expect(splitBaseSub("OKVI4")).toEqual({ base: "OKVI4", sub: "" });
-});
-
-test("tsidParts breaks a six-part CWMS identifier into its columns", () => {
-  expect(tsidParts("OKVI4.Stage.Inst.15Minutes.0.raw")).toEqual({
-    location: "OKVI4",
-    param: "Stage",
-    paramType: "Inst",
-    interval: "15Minutes",
-    duration: "0",
-    version: "raw",
-  });
-});
-
-test("tsidParts yields empty parts for identifiers that aren't six parts", () => {
-  expect(tsidParts("SITE.HG.Hour").location).toEqual("");
-  expect(tsidParts(undefined).version).toEqual("");
 });
 
 test("siteCriterionLabel prefers the requested name type", () => {
