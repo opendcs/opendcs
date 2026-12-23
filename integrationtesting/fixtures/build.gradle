@@ -7,6 +7,8 @@ plugins {
 dependencies {
     annotationProcessor(libs.org.netbeans.lookup)
     implementation(libs.org.netbeans.lookup)
+    implementation(libs.bundles.tomcat)
+    implementation(libs.commons.io)
     api(project(":opendcs"))
     api(enforcedPlatform(libs.junit.bom))
     api(libs.bundles.junit)

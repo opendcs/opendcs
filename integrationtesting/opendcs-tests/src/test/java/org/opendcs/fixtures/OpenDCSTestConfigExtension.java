@@ -111,36 +111,9 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      */
     private void applyPerInstanceConfig(ExtensionContext ctx) throws Exception
     {
-        final var configuration = getConfiguration(ctx);
+        //final var configuration = getConfiguration(ctx);
         
-            try
-            {
-                if (configuration.supportsRestApi() && tomcatInstance == null)
-                {
-                    tomcatInstance = startTomcat(configuration);
-                    RestAssured.baseURI = "http://localhost";
-                    RestAssured.port = tomcatInstance.getPort();
-                    RestAssured.basePath = "odcsapi";
-                    healthCheck();
-                    TomcatServer.setupTestUser(configuration.getOpenDcsDatabase(), configuration);
-                }
-            }
-            catch(Throwable t)
-            {
-                log.atError()
-                   .setCause(t)
-                   .log("Unable to initialize configuration.");
-                throw new Exception(t);
-            }
         
-        log.info("Initializing decodes.");
-        DecodesSettings settings = DecodesSettings.instance();
-        Properties props = new Properties();
-        try(InputStream propStream = configuration.getPropertiesFile().toURI().toURL().openStream())
-        {
-            props.load(propStream);
-        }
-        settings.loadFromUserProperties(props);
     }
 
     /**
@@ -379,61 +352,9 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
         }        
     }
 
-    private TomcatServer startTomcat(Configuration configuration) throws Exception
-	{
-        // TODO: Move to individual configuration
-        if(CwmsOracleConfiguration.NAME.equals(configuration.getName()))
-		{
-			System.setProperty(TomcatServer.DB_DRIVER_CLASS, "oracle.jdbc.driver.OracleDriver");
-			System.setProperty(TomcatServer.DB_DATASOURCE_CLASS, "org.apache.tomcat.jdbc.pool.DataSourceFactory");
-			System.setProperty(TomcatServer.DB_VALIDATION_QUERY, "SELECT 1 FROM dual");
-		}
-		else
-		{
-			String validationQuery = "SELECT 1";
-			System.setProperty(TomcatServer.DB_DRIVER_CLASS, "org.postgresql.Driver");
-			System.setProperty(TomcatServer.DB_DATASOURCE_CLASS, "org.apache.tomcat.jdbc.pool.DataSourceFactory");
-			System.setProperty(TomcatServer.DB_VALIDATION_QUERY, validationQuery);
-		}
-		String restWarFile = Objects.requireNonNull(System.getProperty("opendcs.restapi.warfile"), "opendcs.restapi.warfile is not set");
-		String guiWarFile = Objects.requireNonNull(System.getProperty("opendcs.gui.warfile"), "opendcs.gui.warfile is not set");
-		TomcatServer tomcat = new TomcatServer("build/tomcat", 0, restWarFile, guiWarFile);
-        withEnvProps(tomcat::start);
-		return tomcat;
-	}
+   
 
-	private static void healthCheck() throws Exception
-	{
-        assertResultWithinTimeFrame(i ->
-        {
-            // do we need to call all of them? no.
-			// Is there a more reasonable natural way to test these? also no.
-			return 
-            	given()
-					.when()
-					.get("/health/started")
-					.then()
-					.extract()
-					.statusCode() == Response.Status.OK.getStatusCode()
-                &&
-				given()
-					.when()
-					.get("/health/ready")
-					.then()
-					.extract()
-					.statusCode() == Response.Status.OK.getStatusCode()
-                &&
-				given()
-					.when()
-					.get("/health/live")
-					.then()
-					.extract()
-					.statusCode() == Response.Status.OK.getStatusCode();
-        },
-        1, TimeUnit.MINUTES, 
-        3, TimeUnit.SECONDS,
-        "api server not available in reasonable time");
-	}
+	
 
     @Override
     public void testPlanExecutionFinished(@NonNull TestPlan testPlan)
