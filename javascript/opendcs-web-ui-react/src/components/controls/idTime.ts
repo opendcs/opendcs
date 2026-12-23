@@ -70,9 +70,15 @@ export const parseAbsolute = (s: string | undefined | null): Date | null => {
 };
 
 /** Converts a Date to the value of an <input type="datetime-local"> (UTC-based). */
-export const dateToInputValue = (d: Date): string =>
-  `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}` +
-  `T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+export const dateToInputValue = (
+  d: Date,
+  precision: "minutes" | "seconds" = "minutes",
+): string => {
+  if (!Number.isFinite(d.getTime())) return "";
+  const length =
+    precision === "seconds" ? "YYYY-MM-DDTHH:mm:ss".length : "YYYY-MM-DDTHH:mm".length;
+  return d.toISOString().slice(0, length);
+};
 
 /** Parses a datetime-local input value as UTC into a Date (null when blank/invalid). */
 export const inputValueToDate = (v: string | undefined | null): Date | null => {

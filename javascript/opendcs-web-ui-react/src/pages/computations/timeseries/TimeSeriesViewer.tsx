@@ -1,7 +1,11 @@
 import type { ApiTimeSeriesIdentifier } from "opendcs-api";
 import { lazy, memo, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatAbsolute, inputValueToDate } from "../../../components/controls/idTime";
+import {
+  dateToInputValue,
+  formatAbsolute,
+  inputValueToDate,
+} from "../../../components/controls/idTime";
 import { useTimeSeriesData } from "../../../queries/timeSeries";
 import { groupByUnits, toDisplaySeries } from "./timeSeriesUtils";
 import { TimeSeriesTable } from "./TimeSeriesTable";
@@ -20,9 +24,6 @@ export interface TimeSeriesViewerProps {
   initialDateRange?: { start: Date; end: Date };
 }
 
-const inputTime = (date: Date) =>
-  Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 19) : "";
-
 export function TimeSeriesViewer({
   identifiers,
   initialDateRange,
@@ -36,8 +37,8 @@ export function TimeSeriesViewer({
     };
   });
   const [draft, setDraft] = useState(() => ({
-    start: inputTime(start),
-    end: inputTime(end),
+    start: dateToInputValue(start, "seconds"),
+    end: dateToInputValue(end, "seconds"),
   }));
   const from = inputValueToDate(draft.start);
   const to = inputValueToDate(draft.end);
