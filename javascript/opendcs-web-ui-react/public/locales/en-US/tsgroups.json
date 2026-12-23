@@ -18,22 +18,10 @@
   "cancel_for": "Cancel editing time series group {{id}}",
   "members": {
     "title": "Time Series Group Members",
-    "header": {
-      "Key": "Key",
-      "TimeSeries": "Time Series",
-      "Location": "Location",
-      "Param": "Param",
-      "ParamType": "Param Type",
-      "Interval": "Interval",
-      "Duration": "Duration",
-      "Version": "Version",
-      "Description": "Description"
-    },
     "add": "Add time series members",
     "add_none": "No time series available to add.",
     "add_selected": "Add {{count}} selected",
     "select_all": "Select all time series",
-    "select": "Select time series {{name}}",
     "remove": "Remove time series {{name}} from group"
   },
   "subgroups": {

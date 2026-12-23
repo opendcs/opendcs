@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ApiTimeSeriesIdentifier } from "opendcs-api";
 import { AppDataTable, type ColumnDef } from "../../../components/data-table";
 import { useExpandTsGroupQuery } from "../../../queries/tsGroups";
-import { tsIdColumns } from "./tsIdColumns";
+import { tsIdColumns } from "../timeseries/tsIdColumns";
 import { apiErrorMessage } from "../../../util/ApiError";
 
 export interface EvaluateGroupModalProps {
@@ -31,7 +31,7 @@ export const EvaluateGroupModal: React.FC<EvaluateGroupModalProps> = ({
   groupName,
   dirty = false,
 }) => {
-  const [t] = useTranslation(["tsgroups", "translation"]);
+  const [t] = useTranslation(["tsgroups", "timeseries", "translation"]);
   const {
     data: expanded = [],
     isFetching,

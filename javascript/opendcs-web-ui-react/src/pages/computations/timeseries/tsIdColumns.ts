@@ -1,6 +1,8 @@
 import type { ApiTimeSeriesIdentifier } from "opendcs-api";
 import type { ColumnDef } from "../../../components/data-table";
-import { tsidParts } from "./groupCriteria";
+import { tsidParts } from "./tsidParts";
+
+export const TSID_COLUMN = "uniqueString";
 
 /**
  * Column set shared by the members table and its chooser: the identifier plus
@@ -11,51 +13,51 @@ import { tsidParts } from "./groupCriteria";
 export const tsIdColumns = <T extends ApiTimeSeriesIdentifier>(
   t: (key: string) => string,
 ): ColumnDef<T>[] => [
-  { data: "key", header: t("tsgroups:members.header.Key"), type: "num" },
+  { data: "key", header: t("timeseries:header.Key"), type: "num" },
   {
-    data: "uniqueString",
-    header: t("tsgroups:members.header.TimeSeries"),
+    data: TSID_COLUMN,
+    header: t("timeseries:header.TimeSeries"),
     defaultContent: "",
   },
   {
     data: null,
-    header: t("tsgroups:members.header.Location"),
+    header: t("timeseries:header.Location"),
     defaultContent: "",
     render: (_d, _type, row) => tsidParts(row.uniqueString).location,
   },
   {
     data: null,
-    header: t("tsgroups:members.header.Param"),
+    header: t("timeseries:header.Param"),
     defaultContent: "",
     render: (_d, _type, row) => tsidParts(row.uniqueString).param,
   },
   {
     data: null,
-    header: t("tsgroups:members.header.ParamType"),
+    header: t("timeseries:header.ParamType"),
     defaultContent: "",
     render: (_d, _type, row) => tsidParts(row.uniqueString).paramType,
   },
   {
     data: null,
-    header: t("tsgroups:members.header.Interval"),
+    header: t("timeseries:header.Interval"),
     defaultContent: "",
     render: (_d, _type, row) => tsidParts(row.uniqueString).interval,
   },
   {
     data: null,
-    header: t("tsgroups:members.header.Duration"),
+    header: t("timeseries:header.Duration"),
     defaultContent: "",
     render: (_d, _type, row) => tsidParts(row.uniqueString).duration,
   },
   {
     data: null,
-    header: t("tsgroups:members.header.Version"),
+    header: t("timeseries:header.Version"),
     defaultContent: "",
     render: (_d, _type, row) => tsidParts(row.uniqueString).version,
   },
   {
     data: "description",
-    header: t("tsgroups:members.header.Description"),
+    header: t("timeseries:header.Description"),
     defaultContent: "",
   },
 ];

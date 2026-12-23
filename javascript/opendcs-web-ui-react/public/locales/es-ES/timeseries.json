@@ -1,0 +1,14 @@
+{
+  "header": {
+    "Key": "Clave",
+    "TimeSeries": "Serie temporal",
+    "Location": "Ubicación",
+    "Param": "Parámetro",
+    "ParamType": "Tipo de parámetro",
+    "Interval": "Intervalo",
+    "Duration": "Duración",
+    "Version": "Versión",
+    "Description": "Descripción"
+  },
+  "select": "Seleccionar la serie temporal {{name}}"
+}

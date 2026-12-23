@@ -1,0 +1,14 @@
+{
+  "header": {
+    "Key": "Key",
+    "TimeSeries": "Time Series",
+    "Location": "Location",
+    "Param": "Param",
+    "ParamType": "Param Type",
+    "Interval": "Interval",
+    "Duration": "Duration",
+    "Version": "Version",
+    "Description": "Description"
+  },
+  "select": "Select time series {{name}}"
+}
