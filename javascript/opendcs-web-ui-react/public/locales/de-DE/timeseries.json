@@ -1,0 +1,16 @@
+{
+  "title": "Zeitreihen",
+  "view": "{{name}} anzeigen",
+  "delete": "{{name}} löschen",
+  "warning": "{{name}} löschen? Warnung: Das Löschen einer Zeitreihe kann sich auch auf Alarme, Berechnungen und andere Funktionen auswirken.",
+  "placeholder": "Das Löschen ist noch nicht verfügbar. Es wurde keine Zeitreihe gelöscht.",
+  "clear": "Auswahl aufheben",
+  "plot_selected": "Auswahl grafisch darstellen ({{count}})",
+  "start": "Beginn (UTC)",
+  "end": "Ende (UTC)",
+  "apply": "Anwenden",
+  "range": "Die Startzeit muss vor der Endzeit liegen.",
+  "plot_error": "Diagramm kann nicht angezeigt werden.",
+  "empty": "Keine Messwerte in diesem Zeitraum.",
+  "error": "Die Zeitreihendaten konnten nicht geladen werden."
+}

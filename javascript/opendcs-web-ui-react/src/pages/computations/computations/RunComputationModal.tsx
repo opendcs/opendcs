@@ -10,7 +10,6 @@ import {
   Modal,
   Row,
   Spinner,
-  Table,
 } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 import {
@@ -23,17 +22,14 @@ import {
   HttpMethod,
   type ApiTimeSeriesData,
   type ApiTimeSeriesIdentifier,
+  type ApiTimeSeriesValue,
 } from "opendcs-api";
 import { useApi } from "../../../contexts/app/ApiContext";
-
-interface TsIdRef {
-  uniqueString?: string;
-  key?: number;
-  storageUnits?: string;
-}
+import { TimeSeriesTable } from "../timeseries/TimeSeriesTable";
+import { toDisplaySeries } from "../timeseries/timeSeriesUtils";
 
 interface CompResults {
-  tsIds: TsIdRef[];
+  tsIds: ApiTimeSeriesIdentifier[];
   startTime: string;
   endTime: string;
   /**
@@ -77,46 +73,45 @@ const defaultStart = (): string => {
 
 const defaultEnd = (): string => toDatetimeLocal(new Date());
 
-/** Build a sorted list of unique timestamps across all series. */
-const pivotTimes = (tsData: ApiTimeSeriesData[]): Date[] => {
-  const seen = new Set<number>();
-  tsData.forEach((ts) =>
-    ts.values?.forEach((v) => {
-      if (v.sampleTime) seen.add(v.sampleTime.getTime());
-    }),
-  );
-  return Array.from(seen)
-    .sort((a, b) => a - b)
-    .map((ms) => new Date(ms));
-};
+function findOutputSeriesName(
+  tsid: ApiTimeSeriesIdentifier | undefined,
+  results: CompResults,
+) {
+  if (tsid?.uniqueString) return tsid.uniqueString;
 
-/** Look up a value for a given series at a given timestamp. */
-const lookupSample = (ts: ApiTimeSeriesData, time: Date) =>
-  ts.values?.find((v) => v.sampleTime?.getTime() === time.getTime());
+  const singleOutput =
+    results.data?.length === 1 && results.tsIds.length === 1
+      ? results.tsIds[0]
+      : undefined;
 
-/**
- * One computed value, with its quality flags when the value carries any. The flag encoding is
- * database specific, so the server sends the rendered form -- screening results in particular
- * are what a reviewer is looking for before deciding whether to keep a run's output.
- */
-const ValueCell: React.FC<{ ts: ApiTimeSeriesData; time: Date }> = ({ ts, time }) => {
-  const sample = lookupSample(ts, time);
-  if (sample?.value === undefined) return <>–</>;
-  const flags = sample.flagsDisplay?.trim();
-  return (
-    <>
-      {String(sample.value)}
-      {flags ? (
-        <span
-          className="badge bg-warning text-dark ms-1"
-          title={`flags: ${sample.flags ?? 0}`}
-        >
-          {flags}
-        </span>
-      ) : null}
-    </>
-  );
-};
+  const key = tsid?.key;
+  if (key == null) return singleOutput?.uniqueString;
+  if (singleOutput && singleOutput.key == null) return singleOutput.uniqueString;
+
+  const matches = results.tsIds.filter((id) => id.key === key);
+  if (matches.length !== 1) return undefined;
+  return matches[0].uniqueString;
+}
+
+function parseSampleTime(sample: ApiTimeSeriesValue): ApiTimeSeriesValue {
+  if (sample.sampleTime === undefined) return sample;
+  return { ...sample, sampleTime: new Date(sample.sampleTime) };
+}
+
+function toTimeSeries(results: CompResults, unknownName: string): ApiTimeSeriesData[] {
+  const data = results.data ?? [];
+
+  return data.map((ts) => {
+    const name = findOutputSeriesName(ts.tsid, results) || unknownName;
+    const values = ts.values?.map(parseSampleTime);
+
+    return {
+      ...ts,
+      tsid: { ...ts.tsid, uniqueString: name },
+      values,
+    };
+  });
+}
 
 interface SseCallbacks {
   onLog: (msg: string) => void;
@@ -260,7 +255,6 @@ const ResultsSection: React.FC<ResultsSectionProps> = ({
     <>
       {sections.map((run) => {
         const label = run.tsid.uniqueString ?? t("computations:run.unknown_ts");
-        const times = pivotTimes(run.tsData);
         const hasValues = run.tsData.some((ts) => (ts.values?.length ?? 0) > 0);
 
         if (run.results!.tsIds.length === 0) {
@@ -286,41 +280,11 @@ const ResultsSection: React.FC<ResultsSectionProps> = ({
                   {label}
                 </div>
               )}
-              <div style={{ maxHeight: "18rem", overflowY: "auto" }}>
-                <Table
-                  size="sm"
-                  bordered
-                  hover
-                  className="font-monospace mb-0"
-                  style={{ fontSize: "0.8rem" }}
-                >
-                  <thead className="table-dark sticky-top">
-                    <tr>
-                      <th>{t("translation:date_time")}</th>
-                      {run.tsData.map((ts, i) => (
-                        <th key={ts.tsid?.uniqueString ?? ts.tsid?.key}>
-                          {ts.tsid?.uniqueString ??
-                            run.results!.tsIds[i]?.uniqueString ??
-                            t("computations:run.unknown_ts")}
-                          {ts.tsid?.storageUnits ? ` (${ts.tsid.storageUnits})` : ""}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {times.map((time) => (
-                      <tr key={time.getTime()}>
-                        <td className="text-nowrap">{time.toLocaleString()}</td>
-                        {run.tsData.map((ts) => (
-                          <td key={ts.tsid?.uniqueString ?? ts.tsid?.key}>
-                            <ValueCell ts={ts} time={time} />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
-              </div>
+              <TimeSeriesTable
+                series={toDisplaySeries(run.tsData)}
+                maxHeight="18rem"
+                localTime
+              />
             </div>
           );
         }
@@ -440,18 +404,7 @@ export const RunComputationModal: React.FC<Props> = ({
    */
   const readTsData = useCallback(
     (results: CompResults): ApiTimeSeriesData[] => {
-      // The payload is parsed straight from the event stream, so timestamps arrive as ISO
-      // strings rather than the Date objects the generated client would have produced.
-      const data = (results.data ?? []).map((ts) => ({
-        ...ts,
-        values: ts.values?.map((v) => ({
-          ...v,
-          sampleTime:
-            v.sampleTime === undefined
-              ? undefined
-              : new Date(v.sampleTime as unknown as string),
-        })),
-      }));
+      const data = results.data ?? [];
       // Name any output the run described but returned no series for, rather than leaving an
       // unexplained gap in the table.
       const returned = new Set(
@@ -463,7 +416,7 @@ export const RunComputationModal: React.FC<Props> = ({
       if (missing.length > 0) {
         appendLog(`${t("computations:run.unresolved_outputs")}: ${missing.join(", ")}`);
       }
-      return data;
+      return toTimeSeries(results, t("computations:run.unknown_ts"));
     },
     [appendLog, t],
   );

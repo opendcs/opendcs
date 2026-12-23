@@ -79,6 +79,16 @@ describe("datetime-local conversions", () => {
     expect(inputValueToDate("2026-05-28T18:08")?.getTime()).toBe(d.getTime());
   });
 
+  it("includes UTC seconds only when requested", () => {
+    const d = new Date("2026-05-28T18:08:05.789Z");
+    expect(dateToInputValue(d)).toBe("2026-05-28T18:08");
+    expect(dateToInputValue(d, "seconds")).toBe("2026-05-28T18:08:05");
+  });
+
+  it("formats an invalid date as a blank input", () => {
+    expect(dateToInputValue(new Date(NaN), "seconds")).toBe("");
+  });
+
   it("rejects blank/invalid input", () => {
     expect(inputValueToDate("")).toBeNull();
     expect(inputValueToDate("not-a-date")).toBeNull();

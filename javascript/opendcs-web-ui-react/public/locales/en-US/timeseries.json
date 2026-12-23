@@ -1,0 +1,16 @@
+{
+  "title": "Time Series",
+  "view": "View {{name}}",
+  "delete": "Delete {{name}}",
+  "warning": "Delete {{name}}? Warning: Deleting a time series may also affect alarms, computations, etc.",
+  "placeholder": "Deletion is not yet available. No time series was deleted.",
+  "clear": "Clear",
+  "plot_selected": "Plot Selected ({{count}})",
+  "start": "Start (UTC)",
+  "end": "End (UTC)",
+  "apply": "Apply",
+  "range": "Enter a start time earlier than the end time.",
+  "plot_error": "Unable to display chart.",
+  "empty": "No readings in this time window.",
+  "error": "Unable to load time series data."
+}
