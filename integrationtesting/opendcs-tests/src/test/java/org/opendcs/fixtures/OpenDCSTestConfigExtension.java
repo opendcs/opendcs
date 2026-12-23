@@ -76,6 +76,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
         setupStubs(ctx);
         applyPerInstanceConfig(ctx);
         assignFields(ctx, testInstance, configuration);
+        configuration.getEnvironment().forEach((k,v) -> environment.set(k,v));
     }
 
     /**

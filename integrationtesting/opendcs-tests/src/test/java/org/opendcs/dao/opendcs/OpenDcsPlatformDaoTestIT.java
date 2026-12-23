@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.opendcs.database.api.OpenDcsDatabase;
 import org.opendcs.database.dai.DecodesConfigDao;
 import org.opendcs.database.dai.PlatformDao;
+import org.opendcs.database.dai.PlatformStatusDao;
 import org.opendcs.database.dai.SiteDao;
 import org.opendcs.fixtures.AppTestBase;
 import org.opendcs.fixtures.annotations.ConfiguredField;
@@ -46,6 +47,7 @@ class OpenDcsPlatformDaoTestIT extends AppTestBase
     void test_can_read_existing_platform() throws Exception
     {
         var dao = db.getDao(PlatformDao.class).orElseThrow();
+        var statusDao = db.getDao(PlatformStatusDao.class).orElseThrow();
 
         try (var tx = db.newTransaction())
         {
@@ -60,6 +62,7 @@ class OpenDcsPlatformDaoTestIT extends AppTestBase
 
             assertNotNull(platform.getConfig());
 
+            statusDao.deletePlatformStatus(tx, platform.getId()); // flush just in case.
             dao.delete(tx, platform.getId());
 
             var shouldFail = dao.getById(tx, platform.getId());

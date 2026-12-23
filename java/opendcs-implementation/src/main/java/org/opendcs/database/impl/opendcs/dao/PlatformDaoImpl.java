@@ -446,7 +446,6 @@ public class PlatformDaoImpl implements PlatformDao
         deleteTransportMediums(handle, id);
         deletePlatformSensors(handle, id);
         deletePlatformProperties(handle, id);
-
         try (var deletePlatform = handle.createUpdate(deletePlatformTemplate.render()))
         {
             deletePlatform.bind(PlatformMapper.Columns.ID.column(), id).execute();
