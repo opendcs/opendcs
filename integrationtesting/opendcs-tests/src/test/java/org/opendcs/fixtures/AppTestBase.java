@@ -10,12 +10,9 @@ import org.opendcs.fixtures.annotations.ConfiguredField;
 import org.opendcs.fixtures.spi.Configuration;
 
 import uk.org.webcompere.systemstubs.environment.EnvironmentVariables;
-import uk.org.webcompere.systemstubs.jupiter.SystemStub;
-import uk.org.webcompere.systemstubs.jupiter.SystemStubsExtension;
 import uk.org.webcompere.systemstubs.properties.SystemProperties;
 import uk.org.webcompere.systemstubs.security.SystemExit;
 
-@ExtendWith(SystemStubsExtension.class)
 @ExtendWith(OpenDCSTestConfigExtension.class)
 @TestInstance(Lifecycle.PER_CLASS)
 public abstract class AppTestBase

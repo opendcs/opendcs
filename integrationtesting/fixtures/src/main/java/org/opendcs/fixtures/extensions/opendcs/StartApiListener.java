@@ -51,6 +51,11 @@ public class StartApiListener implements TestExecutionListener
         {
             
             final var configuration = store.get(SessionNamespaces.OPENDCS_SETUP, Resources.CONFIGURATION, Configuration.class);
+            if (configuration == null)
+            {
+                apiState.set(SetupState.FAILED);
+                throw new PreconditionViolationException("Test Configuration is not ready?");
+            }
             if (configuration.supportsRestApi())
             {
                 apiState.set(SetupState.FAILED);

@@ -75,6 +75,7 @@ public class StartConfigurationListener implements TestExecutionListener
                     log.info("Starting services.");
                     properties.setup();
                     environment.setup();
+                    exit.setup();
                     File userDir = config.getUserDir();
                     log.info("DCSTOOL_USERDIR="+userDir);
                     environment.set("DCSTOOL_USERDIR",userDir.getAbsolutePath());

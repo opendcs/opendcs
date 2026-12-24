@@ -17,8 +17,6 @@ import org.junit.platform.commons.PreconditionViolationException;
 import org.junit.platform.commons.support.AnnotationSupport;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestPlan;
-import org.opendcs.ForDemo;
-import org.opendcs.ForDemo2;
 import org.opendcs.database.api.OpenDcsDatabase;
 import org.opendcs.fixtures.annotations.ComputationConfigurationRequired;
 import org.opendcs.fixtures.annotations.ConfiguredField;
@@ -41,8 +39,6 @@ import uk.org.webcompere.systemstubs.environment.EnvironmentVariables;
 import uk.org.webcompere.systemstubs.properties.SystemProperties;
 import uk.org.webcompere.systemstubs.security.SystemExit;
 
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
-
 
 public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEachCallback, AfterAllCallback, TestExecutionListener
 {
@@ -57,10 +53,8 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     @Override
     public void beforeEach(@NonNull ExtensionContext ctx) throws Exception
     {
-        //assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
         Method method = ctx.getRequiredTestMethod();
         Object testInstance = ctx.getRequiredTestInstance();
-        setupStubs(ctx);
         applyPerMethodConfig(testInstance,method,ctx);
     }
 
@@ -70,20 +64,18 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     @Override
     public void beforeAll(@NonNull ExtensionContext ctx) throws Exception
     {
-        //assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
         final var configuration = getConfiguration(ctx);
         Object testInstance = ctx.getRequiredTestInstance();
-        setupStubs(ctx);
+        setupStubs(ctx, configuration);
         applyPerInstanceConfig(ctx);
         assignFields(ctx, testInstance, configuration);
-        configuration.getEnvironment().forEach((k,v) -> environment.set(k,v));
     }
 
     /**
      * Retrieve the stub instances and make sure the environments
      * are appropriately setup.
      */
-    private void setupStubs(@NonNull ExtensionContext ctx) throws Exception
+    private void setupStubs(@NonNull ExtensionContext ctx, @NonNull Configuration configuration) throws Exception
     {
         this.properties = getStub(ctx, SystemProperties.class);
         this.exit = getStub(ctx, SystemExit.class);
@@ -100,11 +92,10 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      * @param ctx
      * @throws Exception
      */
-    private void applyPerInstanceConfig(ExtensionContext ctx) throws Exception
+    private void applyPerInstanceConfig(@NonNull ExtensionContext ctx) throws Exception
     {
-        //final var configuration = getConfiguration(ctx);
-        
-        
+        final var configuration = getConfiguration(ctx);
+        setupStubs(ctx, configuration);
     }
 
     /**
@@ -124,6 +115,8 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
      */
     private void applyPerMethodConfig(Object testInstance, Method testMethod, ExtensionContext ctx) throws Exception
     {
+        final var configuration = getConfiguration(ctx);
+        configuration.getEnvironment().forEach((k, v) -> environment.set(k, v));
         setupDecodesTestData(testInstance, testMethod, ctx, environment, properties, exit);
         setupComputationTestData(testInstance, testMethod, ctx,environment, properties, exit);
         startOrCheckApplications(testInstance, testMethod, ctx, environment, properties, exit);
@@ -152,10 +145,12 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
             BackgroundTsDbApp<? extends TsdbAppTemplate> runningApp = runningApps.get(app.appName());
             if (runningApp == null)
             {
-                log.info("Starting Application " + app.appName() + "{" + app.app().getName()+"}");
+                var logName = setupLog(app.appName() + ".log", configuration);
+                log.info("Starting Application {}\\{{}\\}, log -> {}", app.appName(), app.app().getName(), logName);
+                
                 runningApp = BackgroundTsDbApp.forApp(
                                 app.app(),app.appName(),configuration.getPropertiesFile(),
-                                setupLog(app.appName()+".log", configuration),environment
+                                logName ,environment
                             );
                 runningApps.put(app.appName(),runningApp);
             }
@@ -165,6 +160,10 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                     "Application " + app.appName() + "{" + app.app().getName() + "}"
                   + " has stopped running."
                 );
+            }
+            else
+            {
+                log.trace("Application {}, is still running", app.appName());
             }
         }
     }
@@ -186,7 +185,6 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 if( f.getType().equals(Configuration.class))
                 {
                     setField(f, testInstance, configuration);
-                    
                 }
                 else if (f.getType().equals(SystemProperties.class))
                 {
@@ -198,7 +196,6 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 }
                 else if (f.getType().equals(SystemExit.class))
                 {
-                    log.info("Setting field {} with instance of {} -> {}", f, f.getType(), this.exit);
                     setField(f, testInstance, this.exit);
                 }
                 else if (f.getType().equals(TimeSeriesDb.class) && configuration.isRunning())
@@ -320,9 +317,14 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
         return new File(configuration.getUserDir(),"/" + logName);
     }
 
-    private Configuration getConfiguration(ExtensionContext ctx)
+    private @NonNull Configuration getConfiguration(@NonNull ExtensionContext ctx)
     {
-        return ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP).get(Resources.CONFIGURATION, Configuration.class);
+        var ret = ctx.getStore(StoreScope.LAUNCHER_SESSION, Namespaces.OPENDCS_SETUP).get(Resources.CONFIGURATION, Configuration.class);
+        if (ret == null)
+        {
+            throw new PreconditionViolationException("Session Configuration is not available.");
+        }
+        return ret;
     }
 
     /**
@@ -331,9 +333,6 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     @Override
     public void afterAll(@NonNull ExtensionContext ctx) throws Exception
     {
-        assumeTrue(false || ctx.getTestClass().map(c -> c == ForDemo.class || c == ForDemo2.class).orElse(false));
-        EnvironmentVariables environment = getStub(ctx,EnvironmentVariables.class);
-        SystemProperties properties = getStub(ctx,SystemProperties.class);
         environment.teardown();
         properties.teardown();
         DecodesSettings settings = DecodesSettings.instance();
@@ -350,7 +349,6 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
     @Override
     public void testPlanExecutionStarted(@NonNull TestPlan testPlan)
     {
-        log.info("All tests are starting.");
         try
         {
             Field preventDecodesShutdownField = DecodesInterface.class.getDeclaredField("preventDecodesShutdown");

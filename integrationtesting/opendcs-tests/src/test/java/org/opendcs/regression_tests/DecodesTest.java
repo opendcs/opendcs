@@ -74,11 +74,14 @@ public class DecodesTest extends AppTestBase
         
 
         String output = SystemStubs.tapSystemOut(
-            () -> exit.execute(() ->
+             () -> SystemHelpers.withEnvProps(
+                                properties, environment, 
+                                () -> exit.execute(() ->
                         RoutingSpecThread.main(
                             args("-l",logFile.getAbsolutePath(),"-d3",specName)
                         )
                     )
+                )
         );
         assertExitNullOrZero();
 
