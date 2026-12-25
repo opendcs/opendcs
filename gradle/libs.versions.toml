@@ -220,7 +220,7 @@ testcontainers-core = { module = "org.testcontainers:testcontainers", version.re
 testcontainers-jdbc = { module = "org.testcontainers:testcontainers-jdbc", version.ref="testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref="testcontainers" }
 testcontainers-oracle = { module = "org.testcontainers:testcontainers-oracle-free", version.ref="testcontainers" }
-hec-testcontainers-cwms = { module = "mil.army.usace.hec:testcontainers-cwms", version.ref = "hec-testcontainers-cwms" }
+hec-testcontainers-cwms = { group="local", name="testcontainers-cwms", version.ref = "hec-testcontainers-cwms" }
 
 nimbus = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus" }
 jwt = { module = "com.auth0:java-jwt", version.ref = "jwt" }
