@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<CompMetaData>
+  <!-- Same definition as the bundled CwmsRatingSingleIndep.xml. That algorithm takes
+       exactly one independent parameter, unlike CwmsRatingMultIndep, whose roles are
+       numbered indep1 through indep9. -->
+  <Algorithm name="CwmsRatingSingleIndep">
+    <Comment>Implements CWMS rating computations using the CWMS API provided by HEC.</Comment>
+    <ExecClass>decodes.cwms.rating.CwmsRatingSingleIndep</ExecClass>
+    <AlgoProperty name="templateVersion">USGS-EXSA</AlgoProperty>
+    <AlgoProperty name="specVersion">Production</AlgoProperty>
+    <AlgoProperty name="useDepLocation">false</AlgoProperty>
+    <AlgoProperty name="indep_MISSING">fail</AlgoProperty>
+    <AlgoParm roleName="indep"><ParmType>i</ParmType></AlgoParm>
+    <AlgoParm roleName="dep"><ParmType>o</ParmType></AlgoParm>
+  </Algorithm>
+  <!-- TESTSITE1.Stage;Flow.Linear.SingleVar is the one variable rating: the spec ID the
+       algorithm builds is {location}.{indep data type};{dep data type}.{templateVersion}.{specVersion},
+       so the stage input, the flow output and the two properties below have to agree with
+       the stored rating spec. -->
+  <Computation name="Test5CwmsRatings">
+    <Comment>Rates a single independent CWMS rating through the single independent algorithm.</Comment>
+    <Enabled>true</Enabled>
+    <AlgorithmName>CwmsRatingSingleIndep</AlgorithmName>
+    <LastModified>2026-11-02 12:00:00 PDT</LastModified>
+    <ValidStart>2024-06-13 00:00:00 UTC</ValidStart>
+    <ValidEnd>2024-06-14 00:00:00 UTC</ValidEnd>
+    <CompProperty name="templateVersion">Linear</CompProperty>
+    <CompProperty name="specVersion">SingleIndep</CompProperty>
+    <CompProperty name="indep_MISSING">fail</CompProperty>
+    <CompParm roleName="indep">
+      <SiteDataType>
+        <SiteName NameType="CWMS">TESTSITE1</SiteName>
+        <DataType Standard="CWMS" code="Stage"/>
+      </SiteDataType>
+      <Interval>1Hour</Interval>
+      <TableSelector>Inst.0.cwmsRatingSingle-input</TableSelector>
+      <DeltaT>0</DeltaT>
+      <DeltaTUnits>Seconds</DeltaTUnits>
+    </CompParm>
+    <CompParm roleName="dep">
+      <SiteDataType>
+        <SiteName NameType="CWMS">TESTSITE1</SiteName>
+        <DataType Standard="CWMS" code="Flow"/>
+      </SiteDataType>
+      <Interval>1Hour</Interval>
+      <TableSelector>Inst.0.cwmsRatingSingle-Dep</TableSelector>
+      <DeltaT>0</DeltaT>
+      <DeltaTUnits>Seconds</DeltaTUnits>
+    </CompParm>
+  </Computation>
+</CompMetaData>

@@ -43,10 +43,7 @@ import opendcs.util.sql.WrappedConnection;
 import oracle.jdbc.datasource.impl.OracleDataSource;
 import oracle.ucp.jdbc.PoolDataSource;
 import oracle.ucp.jdbc.PoolDataSourceFactory;
-import usace.cwms.db.dao.ifc.sec.CwmsDbSec;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
 
-import usace.cwms.db.dao.util.services.CwmsDbServiceLookup;
 
 /**
  * Wrapped the CWMS Connection Pool to centralize logic and logging.
@@ -78,8 +75,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
         CwmsConnectionPool ret = pools.get(info);
         if (ret == null)
         {
-            ConnectionLoginInfo loginInfo = info.getLoginInfo();
-            try(Connection conn = DriverManager.getConnection(loginInfo.getUrl(), loginInfo.getUser(), loginInfo.getPassword()))
+            try(Connection conn = DriverManager.getConnection(info.getDbUrl(), info.getUsername(), info.getPassword()))
 			{
                 fillOutConnectionInfo(info,conn);
                 ret = new CwmsConnectionPool(info);
@@ -112,10 +108,8 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
      * @return
      */
     private static int mapCompare(CwmsConnectionInfo left, CwmsConnectionInfo right) {
-        ConnectionLoginInfo leftInfo = left.getLoginInfo();
-        ConnectionLoginInfo rightInfo = right.getLoginInfo();
-        String leftStr = leftInfo.getUrl() + "|" + leftInfo.getUser() + "|" + leftInfo.getUserOfficeId();
-        String rightStr = rightInfo.getUrl() + "|" + rightInfo.getUser() + "|" + rightInfo.getUserOfficeId();
+        String leftStr = left.getDbUrl() + "|" + left.getUsername() + "|" + left.getOffice();
+        String rightStr = right.getDbUrl() + "|" + right.getUsername() + "|" + right.getOffice();
         return leftStr.compareTo(rightStr);
     }
 
@@ -137,7 +131,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
     {
         try
         {
-            String officeId = info.getLoginInfo().getUserOfficeId();
+            String officeId = info.getOffice();
             info.setDbOfficeCode(officeId2code(conn, officeId));
 
             // MJM 2018-2/21 Force autoCommit on.
@@ -169,14 +163,14 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
         this.info = info;
         final String poolName =
             String.format("CwmsConnectionPool(%s/%s)",
-            info.getLoginInfo().getUrl().replace("?","\\?").replace(":","-"),
-            info.getLoginInfo().getUser());
+            info.getDbUrl().replace("?","\\?").replace(":","-"),
+            info.getUsername());
         PoolDataSource ds = PoolDataSourceFactory.getPoolDataSource();
         OracleDataSource.registerMBean();
         ds.setConnectionFactoryClassName("oracle.jdbc.datasource.impl.OracleDataSource");
-        ds.setURL(info.getLoginInfo().getUrl());
-        ds.setUser(info.getLoginInfo().getUser());
-        ds.setPassword(info.getLoginInfo().getPassword());
+        ds.setURL(info.getDbUrl());
+        ds.setUser(info.getUsername());
+        ds.setPassword(info.getPassword());
         ds.setInitialPoolSize(2);
         ds.setMinIdle(2);
         ds.setMaxPoolSize(10);
@@ -383,7 +377,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
 			ArrayList<StringPair>officePrivileges = determinePrivilegedOfficeIds(conn);
 			// MJM 2018-12-05 now determine the highest privilege level that this user has in
 			// the specified office ID:
-			log.finest("Office Privileges for user '" + info.getLoginInfo().getUser() + "'");
+			log.finest("Office Privileges for user '" + info.getUsername() + "'");
 			for(StringPair op : officePrivileges)
 			{
 				if (op == null)
@@ -404,7 +398,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
 				log.finest("Privilege: " + op.first + ":" + op.second);
 
 				String priv = op.second.toLowerCase();
-				if (TextUtil.strEqualIgnoreCase(op.first, info.getLoginInfo().getUserOfficeId()) && priv.startsWith("ccp"))
+				if (TextUtil.strEqualIgnoreCase(op.first, info.getOffice()) && priv.startsWith("ccp"))
 				{
 					if (priv.contains("mgr"))
 					{
@@ -437,8 +431,11 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
 	 */
 	private static ArrayList<StringPair> determinePrivilegedOfficeIds(Connection conn) throws SQLException
     {
-        CwmsDbSec dbSec = CwmsDbServiceLookup.buildCwmsDb(CwmsDbSec.class, conn);
-        try(ResultSet rs = dbSec.getAssignedPrivGroups(conn, null);)
+        try (var stmt = conn.prepareStatement("""
+                select username, db_office_id, user_group_id 
+                  from table(cwms_sec.get_assigned_priv_groups_tab(null))
+            """);
+            ResultSet rs = stmt.executeQuery())
         {
             ArrayList<StringPair> ret = new ArrayList<StringPair>();
 
@@ -447,9 +444,9 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
             // is_member, user_group_desc
             while(rs != null && rs.next())
             {
-                String username = rs.getString(1);
-                String db_office_id = rs.getString(2);
-                String user_group_id = rs.getString(5);
+                String username = rs.getString("username");
+                String db_office_id = rs.getString("db_office_id");
+                String user_group_id = rs.getString("user_group_id");
 
                 log.fine("privilegedOfficeId: username='" + username + "' "
                     + "db_office_id='" + db_office_id + "' "
@@ -543,7 +540,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
 	public static void setCtxDbOfficeId(Connection conn, CwmsConnectionInfo info)
         throws SQLException
     {
-        final String dbOfficeId = info.getLoginInfo().getUserOfficeId();
+        final String dbOfficeId = info.getOffice();
         final String dbOfficePrivilege = info.getDbOfficePrivilege();
         final DbKey dbOfficeCode = info.getDbOfficeCode();
         try(

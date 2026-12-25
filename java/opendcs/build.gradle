@@ -45,32 +45,11 @@ dependencies {
     implementation(libs.jcalendar)
     implementation(libs.jython.standalone)
 
-    implementation(libs.scijava.jep) 
-    implementation(libs.dropwizard.metrics.core)
+    implementation(libs.scijava.jep)
     implementation(libs.passay)
     implementation(libs.sun.mailapi)
     implementation(libs.org.jcraft.jsch)
-    implementation(libs.org.aspectj.aspectjrt)
     implementation(libs.org.json.json)
-
-    implementation(libs.cwms.db.jooq) {
-           exclude group: "org.jooq.pro", module: "jooq-meta"
-           exclude group: "org.jooq.pro", module: "jooq-codegen"
-           exclude group: "com.oracle.database.jdbc"
-           exclude group: "mil.army.usace.hec", module: "hec-monolith"
-    }
-    implementation(libs.cwms.db.codegen)
-    implementation(libs.cwms.db.aspects)
-    implementation(libs.cwms.db.dao) {
-        exclude group: "com.oracle.database.jdbc"
-        exclude group: "com.oracle.database.jdbc", module: "jmscommon"
-        exclude group: "mil.army.usace.hec", module: "hec-monolith"
-    }
-    implementation(libs.hec.db.jdbc) {
-        exclude group: "com.oracle.database.jdbc"
-        exclude group: "com.oracle.database.jdbc", module: "jmscommon"
-        exclude group: "mil.army.usace.hec", module: "hec-monolith"
-    }
 
     implementation(libs.hec.monolith) { transitive = false }
 
@@ -79,7 +58,6 @@ dependencies {
         exclude group: "mil.army.usace.hec", module: "hec-monolith"
     }
     // hec-monolith uses the following dependencies
-    implementation(platform(libs.hec.nucleus.bom))
     implementation(libs.hec.nucleus.metadata)
     implementation(libs.hec.nucleus.data)
     implementation(libs.com.google.flogger)
@@ -90,7 +68,6 @@ dependencies {
     implementation(libs.com.faster.xml.jackson.databind)
     implementation(libs.com.password4j.password4j)
     implementation(libs.org.netbeans.lookup)
-    implementation(libs.hec.lookup.compat)
     implementation(libs.io.opentelemetry.api)
     implementation(libs.io.opentelemetry.sdk)
     implementation(libs.io.opentelemetry.instrumentation.java)

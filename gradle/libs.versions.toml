@@ -13,7 +13,6 @@ jep="2.4.5"
 dropwizard="4.2.38"
 passay="1.6.6"
 jsch="0.1.55"
-aspectj="1.8.10"
 json="20260719"
 slf4j-api= { strictly = "2.0.17" }
 log4j-api = "2.26.1"
@@ -23,8 +22,6 @@ jersey = "4.0.2"
 servlet-api = "6.1.0"
 jakarta-jakartaee-api = "11.0.0"
 # CWMS Dep version
-cwms-db = "9.3.5"
-cwms-db-codegen = { strictly = "7.0.0-OpenDCS" }
 monolith = { strictly = "7.0.5" }
 cwms-ratings = "1.1.0"
 nucleus = "4.10.0"
@@ -104,7 +101,6 @@ dropwizard-metrics-core = { module = "io.dropwizard.metrics:metrics-core", versi
 passay = { module = "org.passay:passay", version.ref="passay" }
 sun-mailapi = { module = "com.sun.mail:jakarta.mail", version.ref="sun-mailapi" }
 org-jcraft-jsch = { module = "com.jcraft:jsch", version.ref="jsch" }
-org-aspectj-aspectjrt = { module = "org.aspectj:aspectjrt", version.ref="aspectj" }
 org-json-json = { module = "org.json:json", version.ref="json" }
 org-slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j-api" }
 ch-qos-logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
@@ -180,16 +176,10 @@ org-netbeans-lookup = { module = "org.netbeans.api:org-openide-util-lookup", ver
 hec-lookup-compat = { module ="mil.army.usace.hec:lookup-compat", version.ref = "hec-lookup-compat" }
 
 # CWMS
-cwms-db-jooq = { module = "mil.army.usace.hec:cwms-db-jooq", version.ref = "cwms-db" }
-cwms-db-codegen = { module = "mil.army.usace.hec:cwms-db-jooq-codegen", version.ref = "cwms-db-codegen" }
-cwms-db-aspects = { module = "mil.army.usace.hec:cwms-db-aspects", version.ref = "cwms-db" }
-cwms-db-dao = { module = "mil.army.usace.hec:cwms-db-dao", version.ref = "cwms-db" }
-hec-db-jdbc = { module = "mil.army.usace.hec:hec-db-jdbc", version.ref = "cwms-db" }
-hec-monolith = { module = "mil.army.usace.hec:hec-monolith", version.ref = "monolith" }
-hec-cwms-ratings-core = { module = "mil.army.usace.hec:hec-cwms-ratings-core", version.ref = "cwms-ratings" }
-hec-nucleus-bom = { module = "mil.army.usace.hec:hec-nucleus-bom", version.ref = "nucleus" }
-hec-nucleus-metadata = { module = "mil.army.usace.hec:hec-nucleus-metadata" }
-hec-nucleus-data = { module = "mil.army.usace.hec:hec-nucleus-data" }
+hec-monolith = { group="local", name = "hec-monolith", version.ref = "monolith" }
+hec-cwms-ratings-core = { group="local", name = "hec-cwms-ratings-core", version.ref = "cwms-ratings" }
+hec-nucleus-metadata = { group="local", name = "hec-nucleus-metadata", version.ref = "nucleus" }
+hec-nucleus-data = { group="local", name = "hec-nucleus-data", version.ref = "nucleus" }
 com-google-flogger = { module = "com.google.flogger:flogger", version.ref = "flogger" }
 usgs-waterdata-api = { module = "org.opendcs:usgs-waterdata-api", version.ref = "usgs-waterdata-api" }
 
@@ -230,7 +220,7 @@ testcontainers-core = { module = "org.testcontainers:testcontainers", version.re
 testcontainers-jdbc = { module = "org.testcontainers:testcontainers-jdbc", version.ref="testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref="testcontainers" }
 testcontainers-oracle = { module = "org.testcontainers:testcontainers-oracle-free", version.ref="testcontainers" }
-hec-testcontainers-cwms = { module = "mil.army.usace.hec:testcontainers-cwms", version.ref = "hec-testcontainers-cwms" }
+hec-testcontainers-cwms = { group="local", name="testcontainers-cwms", version.ref = "hec-testcontainers-cwms" }
 
 nimbus = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus" }
 jwt = { module = "com.auth0:java-jwt", version.ref = "jwt" }

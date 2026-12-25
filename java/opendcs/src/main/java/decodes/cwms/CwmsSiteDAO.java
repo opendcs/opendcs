@@ -25,6 +25,7 @@ import ilex.util.TextUtil;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -45,8 +46,6 @@ import decodes.tsdb.TsdbDatabaseVersion;
 import decodes.util.DecodesSettings;
 import opendcs.dao.DatabaseConnectionOwner;
 import opendcs.dao.SiteDAO;
-import usace.cwms.db.dao.ifc.loc.CwmsDbLoc;
-import usace.cwms.db.dao.util.services.CwmsDbServiceLookup;
 
 /**
  * Data Access Object for CWMS Sites
@@ -206,64 +205,84 @@ public class CwmsSiteDAO extends SiteDAO
 		}
 		String tz = newSite.timeZoneAbbr;
 		if (tz == null)
+		{
 			tz = DecodesSettings.instance().aggregateTimeZone;
+		}
 		double lat = 0.0;
 		double lon = 0.0;
 		double elev = newSite.getElevation();
 		if (newSite.latitude != null)
+		{
 			lat = Location.parseLatitude(newSite.latitude);
+		}
 		if (newSite.longitude != null)
+		{
 			lon = Location.parseLongitude(newSite.longitude);
+		}
 		Double dlat = lat;
 		Double dlon = lon;
 		Double delev = (elev == Constants.undefinedDouble ? null : elev);
-		try(Connection conn = getConnection())
+		try (Connection conn = getConnection();
+		    var storeLoc = conn.prepareCall("""
+				{call cwms_loc.store_location2(
+				p_location_id => ?,
+				p_location_type => ?,
+				p_elevation => ?,
+				p_elev_unit_id => ?,
+				p_vertical_datum => ?,
+				p_latitude	=> ?,
+				p_longitude => ?,
+				p_horizontal_datum => ?,
+				p_public_name => ?,
+				p_long_name => ?,
+				p_description => ?,
+				p_time_zone_id => ?,
+				p_county_name => null,
+				p_state_initial => ?,
+				p_active => 'T',
+				p_location_kind_id => null,
+				p_map_label => null,
+				p_published_latitude => null,
+				p_published_longitude => null,
+				p_bounding_office_id => null,
+				p_nation_id => ?,
+				p_nearest_city => ?,
+				p_ignorenulls => 'T',
+				p_db_office_id => ?
+				)}
+			"""))
 		{
 			if (DecodesSettings.instance().writeCwmsLocations)
 			{
 				log.info("Writing CWMS Location '{}', with officeId='{}'", cwmsName.getNameValue(), officeId);
-				CwmsDbLoc cwmsDbLoc = CwmsDbServiceLookup.buildCwmsDb(CwmsDbLoc.class, conn);
 
 				if (newSite.country == null || newSite.country.trim().length() == 0
 				 || newSite.country.trim().toLowerCase().startsWith("us"))
 					newSite.country = "US"; // required
-
-				// MJM for release 5.3 use the new improved version of store
-				// This allows us to save country and nearest city.
-				cwmsDbLoc.store(
-					conn,
-					officeId,
-					cwmsName.getNameValue(),
-					state,
-					(String)null,               // countyName
-					tz,
-					newSite.getProperty("location_type"),
-					dlat,
-					dlon,
-					delev,
-					newSite.getElevationUnits(),
-					newSite.getProperty("vertical_datum"),
-					newSite.getProperty("horizontal_datum"),
-					newSite.getPublicName(),       // publicName
-					newSite.getBriefDescription(), // longName
-					newSite.getDescription(),      // description
-					true,                       // active
-					null,                       // locationKindId
-					null,                       // mapLabel
-					null,                       // publishedLatitude
-					null,                       // publishedLongitude,
-					null,                       // boundingOffice
-					newSite.country, 			// NATIONID example: 'US'
-					newSite.nearestCity,
-					true);                      // ignoreNulls
-
+				storeLoc.setString(1, cwmsName.getNameValue());
+				storeLoc.setString(2, newSite.getProperty("location_type"));
+				storeLoc.setObject(3, delev, Types.DOUBLE);
+				storeLoc.setString(4, newSite.getElevationUnits());
+				storeLoc.setString(5, newSite.getProperty("vertical_datum"));
+				storeLoc.setDouble(6, dlat);
+				storeLoc.setDouble(7, dlon);
+				storeLoc.setString(8, newSite.getProperty("horizontal_datum"));
+				storeLoc.setString(9, newSite.getPublicName());
+				storeLoc.setString(10, newSite.getBriefDescription());
+				storeLoc.setString(11, newSite.getDescription());
+				storeLoc.setString(12, tz);
+				storeLoc.setString(13, state);
+				storeLoc.setString(14, newSite.country);
+				storeLoc.setString(15, newSite.nearestCity);
+				storeLoc.setString(16, officeId);
+				storeLoc.execute();
 			}
 		}
 		catch(SQLException ex)
 		{
 			log.atError()
 			   .setCause(ex)
-			   .log("Error in CwmsLocJdbc.store for site '{}' officeId={}"
+			   .log("Unable to save site '{}' for officeId={}"
 				  + ", state={}, tz={}, locType={}, lat={}, lon={}, elev="
 				  + ", vertDatum={}, horzDatum={}, pubName={}, longName={}, desc=, nearestCity={}",
 				  cwmsName.getNameValue(), officeId, state, tz, newSite.getProperty("location_type"),
@@ -278,7 +297,9 @@ public class CwmsSiteDAO extends SiteDAO
 		{
 			newSite.forceSetId(lookupSiteID(cwmsName));
 			if (newSite.getId() == Constants.undefinedId)
+			{
 				return;
+			}
 		}
 
 		// Drop current names, then re-insert all non-CWMS names.
@@ -339,7 +360,10 @@ public class CwmsSiteDAO extends SiteDAO
 		}
 
 		String q = "select count(*) from cwms_v_ts_id where upper(location_id) = upper(?)";
-		try (Connection conn = getConnection())
+		try (Connection conn = getConnection();
+			 var deleteLoc = conn.prepareCall("""
+				{call cwms_loc.delete_location(p_location_id => ?, p_delete_action => cwms_util.delete_loc, p_db_office_id => ?)}
+				"""))
 		{
 			int n = getSingleResult(q,rs->rs.getInt(1),cwmsName.getNameValue());
 			if (n > 0)
@@ -372,8 +396,10 @@ public class CwmsSiteDAO extends SiteDAO
 			q = "DELETE FROM SITE_PROPERTY WHERE site_id = ?";
 			doModify(q,site.getId());
 
-			CwmsDbLoc cwmsDbLoc = CwmsDbServiceLookup.buildCwmsDb(CwmsDbLoc.class, conn);
-			cwmsDbLoc.delete(conn, officeId, cwmsName.getNameValue());
+			deleteLoc.setString(1, cwmsName.getNameValue());
+			deleteLoc.setString(2, officeId);
+			deleteLoc.execute();
+
 			cache.remove(location_code);
 		}
 		catch(SQLException ex)

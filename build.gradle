@@ -16,11 +16,6 @@ plugins {
 
 apply plugin: "org.sonarqube"
 
-
-repositories {
-    mavenCentral()
-}
-
 import org.apache.tools.ant.taskdefs.condition.Os
 
 ext.osWin = Os.isFamily(Os.FAMILY_WINDOWS)

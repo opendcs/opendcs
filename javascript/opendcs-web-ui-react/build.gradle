@@ -109,6 +109,7 @@ node {
     
     // Configure a proxy for the download. Optional.
     // distBaseUrl = 'https://custom.node.dist.mirror'
+    distBaseUrl = null
 }
 
 sonar {

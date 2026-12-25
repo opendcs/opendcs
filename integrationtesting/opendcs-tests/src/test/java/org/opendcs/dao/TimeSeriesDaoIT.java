@@ -87,6 +87,21 @@ class TimeSeriesDaoIT extends AppTestBase
                         true, true, false);
                 log.info("Data loaded.");
                 assertEquals(tsIn, result, "Timeseries round trip did not work.");
+
+                var deleteStart = tsIn.sampleAt(0).getTime();
+                var deleteEnd = tsIn.sampleAt(tsIn.size() - 3).getTime();
+
+                tsDao.deleteTimeSeriesRange(tsIn, deleteStart, deleteEnd);
+
+                final CTimeSeries resultLess = tsDao.makeTimeSeries(tsIdSaved);
+                tsDao.fillTimeSeries(resultLess,
+                        tsIn.sampleAt(0).getTime(),
+                        tsIn.sampleAt(tsIn.size() - 1).getTime(),
+                        true, true, false);
+                final var newStart = resultLess.sampleAt(0).getTime().toInstant();
+                final var deleteEndInstant = deleteEnd.toInstant();
+                assertTrue(newStart.isAfter(deleteEndInstant), () -> "Range delete did not work. deleted To " + deleteEndInstant + ", read started from " + newStart);
+
                 tsDao.deleteTimeSeries(tsIn.getTimeSeriesIdentifier()); // This will also delete the timeseries identifier.
                 final CTimeSeries result2 = tsDao.makeTimeSeries(tsIn.getTimeSeriesIdentifier());
                 assertThrows(BadTimeSeriesException.class, () -> tsDao.fillTimeSeries(result2,
