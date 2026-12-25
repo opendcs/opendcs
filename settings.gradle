@@ -2,6 +2,43 @@ plugins {
     id 'io.github.ben-manes.versions.settings' version '0.61.0'
 }
 
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        // Some of the main developers are having issues in their organization with the round-robin nature of repo.maven.apache.org 
+        // having some blocked IPs.
+        // Still will allow pointing to a specific target, such as a locally hosted maven repository or a specific URL.
+        
+        flatDir {
+            dirs("${rootDir}/hec-deps") 
+        }
+        ivy {
+            name = "Node.js"
+            url = "https://nodejs.org"
+            patternLayout {
+                artifact "dist/v[revision]/[artifact](-v[revision]-[classifier]).[ext]"
+            }
+            metadataSources {
+                artifact()
+            }
+            content {
+                includeModule("org.nodejs", "node")
+            }
+        }
+        maven {
+            url = providers.gradleProperty("mavenCentralUrl").orElse("https://repo.maven.apache.org/maven2").get()
+            metadataSources
+            {
+                mavenPom()
+                artifact()
+            }
+        }
+        gradlePluginPortal()
+        
+    }
+}
+
+
 rootProject.name = 'OPENDCS Toolkit'
 
 include ":install"

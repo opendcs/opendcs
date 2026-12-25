@@ -58,7 +58,7 @@ dependencies {
         exclude group: "mil.army.usace.hec", module: "hec-monolith"
     }
     // hec-monolith uses the following dependencies
-    implementation(platform(libs.hec.nucleus.bom))
+    //implementation(platform(libs.hec.nucleus.bom))
     implementation(libs.hec.nucleus.metadata)
     implementation(libs.hec.nucleus.data)
     implementation(libs.com.google.flogger)

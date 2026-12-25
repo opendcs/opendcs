@@ -176,11 +176,10 @@ org-netbeans-lookup = { module = "org.netbeans.api:org-openide-util-lookup", ver
 hec-lookup-compat = { module ="mil.army.usace.hec:lookup-compat", version.ref = "hec-lookup-compat" }
 
 # CWMS
-hec-monolith = { module = "mil.army.usace.hec:hec-monolith", version.ref = "monolith" }
-hec-cwms-ratings-core = { module = "mil.army.usace.hec:hec-cwms-ratings-core", version.ref = "cwms-ratings" }
-hec-nucleus-bom = { module = "mil.army.usace.hec:hec-nucleus-bom", version.ref = "nucleus" }
-hec-nucleus-metadata = { module = "mil.army.usace.hec:hec-nucleus-metadata" }
-hec-nucleus-data = { module = "mil.army.usace.hec:hec-nucleus-data" }
+hec-monolith = { group="local", name = "hec-monolith", version.ref = "monolith" }
+hec-cwms-ratings-core = { group="local", name = "hec-cwms-ratings-core", version.ref = "cwms-ratings" }
+hec-nucleus-metadata = { group="local", name = "hec-nucleus-metadata", version.ref = "nucleus" }
+hec-nucleus-data = { group="local", name = "hec-nucleus-data", version.ref = "nucleus" }
 com-google-flogger = { module = "com.google.flogger:flogger", version.ref = "flogger" }
 usgs-waterdata-api = { module = "org.opendcs:usgs-waterdata-api", version.ref = "usgs-waterdata-api" }
 
