@@ -133,7 +133,6 @@ public final class OpenIdConfiguration
             }
             else
             {
-                log.atError().log("Unable to retrieve data from realm. Response code {}", status);
                 throw new IOException("Unable to retrieve OpenIdConnect configuration");
             }
         }

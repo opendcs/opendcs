@@ -202,9 +202,10 @@ public class TimedVariable extends Variable
 	/**
 	* @return a string of the form "date: value".
 	*/
+	@Override
 	public String toString( )
 	{
-		return timeString() + ": " + valueString();
+		return timeString() + ": " + valueString() + ", " + metaDataString();
 	}
 
 	/**

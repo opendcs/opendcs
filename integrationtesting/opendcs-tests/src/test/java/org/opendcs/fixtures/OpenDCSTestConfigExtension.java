@@ -206,7 +206,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 log.info("Starting Application " + app.appName() + "{" + app.app().getName()+"}");
                 runningApp = BackgroundTsDbApp.forApp(
                                 app.app(),app.appName(),configuration.getPropertiesFile(),
-                                setupLog(app.appName()+".log"),environment
+                                setupLog(app.appName()+".log"),environment, app.args()
                             );
                 runningApps.put(app.appName(),runningApp);
             }

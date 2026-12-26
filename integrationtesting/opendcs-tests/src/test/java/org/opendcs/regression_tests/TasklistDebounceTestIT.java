@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
+import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.opendcs.fixtures.AppTestBase;
@@ -117,12 +118,12 @@ final class TasklistDebounceTestIT extends AppTestBase
         try (Connection c = db.getConnection())
         {
             DbKey recNum = db.getKeyGenerator().getKey("cp_comp_tasklist", c);
-            dao.doModify(
-                "insert into cp_comp_tasklist(record_num, loading_application_id, "
-                + "ts_id, num_value, date_time_loaded, sample_time, flags, source_id) "
-                + "values (?,?,?,?,?,?,?,?)",
-                recNum, appKey, tsKey, 1.0,
-                dateTimeLoadedMs, dateTimeLoadedMs, 0, sourceKey);
+            var time = Instant.ofEpochMilli(dateTimeLoadedMs);
+            dao.doModify(String.format("""
+                insert into cp_comp_tasklist(record_num, loading_application_id, time_loaded, source_id, message)
+                    values (?, ?, ?, ?, ('{"ts_id": ' || ? || ', "begin": ' || ? || ', "end": ' || ? || ', "delete": "N" }')%s)
+            """, this.db.isOracle() ? "" : "::jsonb"),
+                recNum, appKey, time, sourceKey, tsKey, time.toEpochMilli(),time.toEpochMilli());
             return recNum;
         }
     }
