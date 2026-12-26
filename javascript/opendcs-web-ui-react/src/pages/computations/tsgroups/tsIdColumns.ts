@@ -1,6 +1,6 @@
 import type { ApiTimeSeriesIdentifier } from "opendcs-api";
 import type { ColumnDef } from "../../../components/data-table";
-import { tsidParts } from "./groupCriteria";
+import { tsidParts } from "../timeseries/tsidParts";
 
 /**
  * Column set shared by the members table and its chooser: the identifier plus
