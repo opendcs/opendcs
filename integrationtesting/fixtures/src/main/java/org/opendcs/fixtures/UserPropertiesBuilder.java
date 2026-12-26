@@ -8,8 +8,15 @@ import decodes.sql.KeyGenerator;
 
 public class UserPropertiesBuilder
 {
-    private Properties props = new Properties();
-    
+    private final Properties props = new Properties();
+
+    public UserPropertiesBuilder()
+    {
+        props.setProperty("editTimeZone", "UTC");
+        props.setProperty("sqlTimeZone", "UTC");
+        props.setProperty("aggregateTimeZone", "UTC");
+    }
+
     /**
      * Create the actual properties file.
      * @param out prepared output stream to write the properties
