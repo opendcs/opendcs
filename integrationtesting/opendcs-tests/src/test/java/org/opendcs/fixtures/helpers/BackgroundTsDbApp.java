@@ -26,6 +26,11 @@ public class BackgroundTsDbApp<App extends TsdbAppTemplate> implements Closeable
 {
     private static final Logger log = OpenDcsLoggerFactory.getLogger();
 
+    private static final String JAVA_EXE = ProcessHandle.current()
+            .info()
+            .command()
+            .orElse("java");
+
     private String name;
     private Process app;
 
@@ -70,7 +75,7 @@ public class BackgroundTsDbApp<App extends TsdbAppTemplate> implements Closeable
     {
         this.name = name;
         ArrayList<String> theArgs = new ArrayList<>();
-        theArgs.add("java");
+        theArgs.add(JAVA_EXE);
         theArgs.add("-cp");
         theArgs.add(System.getProperty("opendcs.test.classpath")); // setup classpath
         theArgs.add("-DDCSTOOL_USERDIR="+propertiesFile.getParent());
