@@ -51,7 +51,7 @@ dependencies {
     implementation(libs.org.jcraft.jsch)
     implementation(libs.org.json.json)
 
-    implementation(libs.hec.monolith) { transitive = false }
+    implementation(libs.bundles.hec.local) // transitive dependencies no longer pulled in.
 
     implementation(libs.hec.cwms.ratings.core) {
         exclude group: "com.oracle.database.jdbc"

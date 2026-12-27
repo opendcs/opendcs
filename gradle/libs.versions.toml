@@ -24,6 +24,7 @@ jakarta-jakartaee-api = "11.0.0"
 # CWMS Dep version
 monolith = { strictly = "7.0.5" }
 cwms-ratings = "1.1.0"
+jdom = "1.1.3"
 nucleus = "4.10.0"
 flogger = "0.7.4"  # used by hec-monolith
 usgs-waterdata-api = "0.3.6"
@@ -173,15 +174,16 @@ auto-service-processor = { module = "com.google.auto.service:auto-service", vers
 com-password4j-password4j = { module = "com.password4j:password4j", version.ref = "password4j" }
 # Netbeans Lookup
 org-netbeans-lookup = { module = "org.netbeans.api:org-openide-util-lookup", version.ref = "org-netbeans" }
-hec-lookup-compat = { module ="mil.army.usace.hec:lookup-compat", version.ref = "hec-lookup-compat" }
 
 # CWMS
 hec-monolith = { group="local", name = "hec-monolith", version.ref = "monolith" }
 hec-cwms-ratings-core = { group="local", name = "hec-cwms-ratings-core", version.ref = "cwms-ratings" }
 hec-nucleus-metadata = { group="local", name = "hec-nucleus-metadata", version.ref = "nucleus" }
 hec-nucleus-data = { group="local", name = "hec-nucleus-data", version.ref = "nucleus" }
+hec-lookup-compat = { group="local", name = "lookup-compat", version.ref = "hec-lookup-compat" }
 com-google-flogger = { module = "com.google.flogger:flogger", version.ref = "flogger" }
 usgs-waterdata-api = { module = "org.opendcs:usgs-waterdata-api", version.ref = "usgs-waterdata-api" }
+org-jdom = { module = "org.jdom:jdom", version.ref = "jdom" }
 
 # AWS
 com-amazon-sdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
@@ -249,4 +251,8 @@ openapi-deps = [
 faster-xml = [
     "com-faster-xml-jackson-core", "com-faster-xml-jackson-databind", "com-faster-xml-jackson-annotations",
     "com-faster-xml-jackson-jsr310", "com-faster-xml-jackson-datatypes-jdk8"
+]
+hec-local = [
+    "hec-monolith", "hec-cwms-ratings-core", "hec-nucleus-metadata",
+    "hec-nucleus-data", "hec-lookup-compat"
 ]
