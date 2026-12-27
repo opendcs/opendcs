@@ -132,25 +132,26 @@ public class CwmsReverseRatingSingleIndep extends decodes.tsdb.algo.AW_Algorithm
             // As per instructions from Mike Perryman: I must find out what the native units
             // for the rating are and convert before calling the Java rating. The Java rating
             // method assumes that data are already in correct units.
+            // This is the reverse rating, so the units are position swapped.
             String punits[] = ratingSet.getDataUnits();
-            if (punits.length > 0 && punits[0] != null
+            if (punits.length > 1 && punits[1] != null
              && indepParmRef.timeSeries.getUnitsAbbr() != null
              && !indepParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[0]))
             {
                 log.debug(" Converting indep units for time series {} from {} to {}",
                           indepParmRef.timeSeries.getTimeSeriesIdentifier().getUniqueString(),
                           indepParmRef.timeSeries.getUnitsAbbr(),
-                          punits[0]);
-                TSUtil.convertUnits(indepParmRef.timeSeries, punits[0]);
+                          punits[1]);
+                TSUtil.convertUnits(indepParmRef.timeSeries, punits[1]);
             }
             // Likewise for the dependent param:
-            if (punits.length > 1 && punits[1] != null
+            if (punits.length > 1 && punits[0] != null
              && depParmRef.timeSeries.getUnitsAbbr() != null
-             && !depParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[1]))
+             && !depParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[0]))
             {
                 log.debug("depTSID={}", depParmRef.timeSeries.getTimeSeriesIdentifier());
-                log.debug("Converting dep units from {} to {}", depParmRef.timeSeries.getUnitsAbbr(), punits[1]);
-                TSUtil.convertUnits(depParmRef.timeSeries, punits[1]);
+                log.debug("Converting dep units from {} to {}", depParmRef.timeSeries.getUnitsAbbr(), punits[0]);
+                TSUtil.convertUnits(depParmRef.timeSeries, punits[0]);
             }
         }
         catch (RatingException ex)
