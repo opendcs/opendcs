@@ -380,6 +380,22 @@ public class DbCompParm
 			&& Character.toLowerCase(algoParmType.charAt(0)) == 'o';
 	}
 
+	/**
+	 * @return true if nothing here selects a time series: no site, data type, interval or table
+	 * selector. Resolving such a parm for a group computation gives back the triggering time series.
+	 */
+	public boolean isBlank()
+	{
+		return DbKey.isNull(sdi)
+			&& DbKey.isNull(getSiteId())
+			&& getSiteName() == null
+			&& DbKey.isNull(dataTypeId)
+			&& dataType == null
+			&& (interval == null || interval.isBlank())
+			// An empty CWMS-style selector is stored as its separators, "..".
+			&& tableSelector.replace(".", "").isBlank();
+	}
+
 	public DbKey getDataTypeId() { return dataTypeId; }
 
 	public void setDataTypeId(DbKey dtid) { dataTypeId = dtid; }

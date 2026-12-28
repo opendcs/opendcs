@@ -699,7 +699,7 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 	}
 
 	@Test
-	void testExpandGroupWithComputationListsOnlyRunnableMembers() throws Exception
+	void testExpandGroupWithComputationListsOnlyRunnableMembers() throws Throwable
 	{
 		// Both sites have Stage, only the first has Precip.
 		TimeSeriesIdentifier stage1 = storeHourly(tsSite, "Stage", "ft");
@@ -764,6 +764,12 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 			JsonPath results = resultsEvent(events);
 			assertEquals(List.of(outputName(tsSite)), results.getList("tsIds.uniqueString"));
 			assertFalse(results.getList("data[0].values").isEmpty(), "The run returned no values");
+			// Stage and Precip are both 1, 2, 3, so the unused input3 must not add a second Stage.
+			// CWMS returns the values in its own storage units, so only the plain sum is checked here.
+			if (getTsdb().isOpenTSDB())
+			{
+				assertEquals(List.of(2.0, 4.0, 6.0), results.getList("data[0].values.value", Double.class));
+			}
 
 			// The second site was left out because it has no Precip for input2.
 			runComputation(computationId, stage2)
