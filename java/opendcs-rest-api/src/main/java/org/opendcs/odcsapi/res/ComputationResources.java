@@ -19,10 +19,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,13 +36,11 @@ import decodes.tsdb.CompFilter;
 import decodes.tsdb.ComputationExecution;
 import decodes.tsdb.ConstraintException;
 import decodes.tsdb.DataCollection;
-import decodes.tsdb.DbAlgorithmExecutive;
 import decodes.tsdb.DbCompParm;
 import decodes.tsdb.DbComputation;
 import decodes.tsdb.DbCompResolver;
 import decodes.tsdb.DbIoException;
 import decodes.tsdb.NoSuchObjectException;
-import decodes.tsdb.ParmRef;
 import decodes.tsdb.ProgressListener;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TimeSeriesIdentifier;
@@ -81,7 +76,6 @@ import org.opendcs.odcsapi.beans.ApiCompParm;
 import org.opendcs.odcsapi.beans.ApiCompResults;
 import org.opendcs.odcsapi.beans.ApiComputation;
 import org.opendcs.odcsapi.beans.ApiComputationRef;
-import org.opendcs.odcsapi.beans.ApiTimeSeriesIdentifier;
 import org.opendcs.odcsapi.beans.Status;
 import org.opendcs.odcsapi.dao.DbException;
 import org.opendcs.odcsapi.errorhandling.DatabaseItemNotFoundException;
@@ -473,7 +467,7 @@ public final class ComputationResources extends OpenDcsResource
 					channel.sendText(diagnostic);
 				}
 
-				RunData run = RunData.EMPTY;
+				ComputationRun run = ComputationRun.EMPTY;
 				try
 				{
 					if (contextMap != null)
@@ -490,7 +484,7 @@ public final class ComputationResources extends OpenDcsResource
 				{
 					try
 					{
-						processOutput(run, outputList, channel, startTime, endTime);
+						publishResults(run, outputList, channel, startTime, endTime);
 					}
 					catch (RuntimeException ex)
 					{
@@ -755,7 +749,7 @@ public final class ComputationResources extends OpenDcsResource
 	 *
 	 * @return the inputs the run read and the outputs it computed, in memory and not persisted
 	 */
-	private RunData executeAndPublishResult(Long computationId, List<DbComputation> comps,
+	private ComputationRun executeAndPublishResult(Long computationId, List<DbComputation> comps,
 			Date startDate, Date endDate, SseChannel channel)
 	{
 		SseProgressListener listener = new SseProgressListener(channel);
@@ -777,7 +771,7 @@ public final class ComputationResources extends OpenDcsResource
 			reportOutputs(outputs, listener);
 
 			channel.sendText(String.format("Computation executed with %d errors", results.numErrors()));
-			return new RunData(inputsOf(comps), outputs);
+			return ComputationRun.of(comps, outputs);
 		}
 		catch (RuntimeException ex)
 		{
@@ -788,36 +782,8 @@ public final class ComputationResources extends OpenDcsResource
 					.mediaType(MediaType.TEXT_PLAIN_TYPE)
 					.data(String.format("Computation failed: %s", describe(ex)))
 					.build());
-			return RunData.EMPTY;
+			return ComputationRun.EMPTY;
 		}
-	}
-
-	/**
-	 * The input series each computation ran against, so a reviewer can compare them with the
-	 * outputs. Read from the executive's parm refs, not the shared DataCollection, because that
-	 * collection also holds the output series.
-	 */
-	static List<CTimeSeries> inputsOf(List<DbComputation> comps)
-	{
-		List<CTimeSeries> inputs = new ArrayList<>();
-		for(DbComputation comp : comps)
-		{
-			DbAlgorithmExecutive executive = comp.getExecutive();
-			if(executive == null)
-			{
-				// Never prepared, so it read nothing.
-				continue;
-			}
-			for(String role : executive.getInputNames())
-			{
-				ParmRef ref = executive.getParmRef(role);
-				if(ref != null && ref.timeSeries != null && ref.timeSeries.getTimeSeriesIdentifier() != null)
-				{
-					inputs.add(ref.timeSeries);
-				}
-			}
-		}
-		return inputs;
 	}
 
 	/** Reports what the run computed, so the trace says what is about to be returned. */
@@ -853,72 +819,17 @@ public final class ComputationResources extends OpenDcsResource
 	}
 
 	/**
-	 * Publishes the run's results. The computed values travel inline: a manual run writes nothing,
-	 * so there is nothing for the caller to read back from {@code /tsdata} afterwards.
-	 *
-	 * @param run the inputs the run read and the outputs it produced, either empty if it failed
-	 * @param intended parm-derived description of the outputs the computation was meant to write,
-	 *                 used to name them when the run produced nothing
+	 * Publishes the run's results. The values travel inline: a manual run writes nothing, so there
+	 * is nothing for the caller to read back from {@code /tsdata} afterwards.
 	 */
-	private void processOutput(RunData run, List<TimeSeriesIdentifier> intended,
-			SseChannel channel, Instant startDate, Instant endDate)
+	private void publishResults(ComputationRun run, List<TimeSeriesIdentifier> intended,
+			SseChannel channel, Instant start, Instant end)
 	{
-		Date start = Date.from(startDate);
-		Date end = Date.from(endDate);
-		Map<String, CTimeSeries> distinct = distinctByName(run.outputs());
-		Map<String, CTimeSeries> inputs = distinctByName(run.inputs());
-		// A computation that writes back to its own input (screening in place) holds one series
-		// object for both roles, so its "input" values are already the output. Show it once.
-		inputs.keySet().removeAll(distinct.keySet());
-
-		List<TimeSeriesIdentifier> reported = distinct.values().stream()
-				.map(CTimeSeries::getTimeSeriesIdentifier)
-				.filter(Objects::nonNull)
-				.toList();
-
-		ApiCompResults results = new ApiCompResults();
-		results.setEndTime(endDate.toString());
-		results.setStartTime(startDate.toString());
-		// Name the intended outputs when the run produced nothing, so the caller can still say
-		// which series came back empty.
-		results.setTsIds(APIStreamMapper.mapList(
-				reported.isEmpty() ? intended : reported, ApiTimeSeriesIdentifier.class));
-		// Quality flags matter to whoever is reviewing a run -- screening results in particular --
-		// and only the database implementation knows how its flag word is encoded, so it renders
-		// them for display here rather than leaving the caller to guess.
-		TimeSeriesDb tsdb = getLegacyTimeseriesDB();
-		results.setData(distinct.values().stream()
-				.map(cts -> DTOMappers.dataMap(cts, start, end, tsdb::flags2display))
-				.toList());
-		results.setInputs(inputs.values().stream()
-				.map(cts -> DTOMappers.dataMap(cts, start, end, tsdb::flags2display))
-				.toList());
-
 		channel.send(channel.newEvent("Results")
 				.mediaType(MediaType.APPLICATION_JSON_TYPE)
-				.data(ApiCompResults.class, results)
+				.data(ApiCompResults.class,
+						run.toApi(intended, start, end, getLegacyTimeseriesDB()::flags2display))
 				.build());
-	}
-
-	/**
-	 * One entry per series name. A group computation resolves into one concrete computation per
-	 * trigger, and several of those can share a series.
-	 */
-	static Map<String, CTimeSeries> distinctByName(List<CTimeSeries> series)
-	{
-		Map<String, CTimeSeries> distinct = new LinkedHashMap<>();
-		for(CTimeSeries cts : series)
-		{
-			TimeSeriesIdentifier tsid = cts.getTimeSeriesIdentifier();
-			distinct.putIfAbsent(tsid != null ? tsid.getUniqueString() : cts.getNameString(), cts);
-		}
-		return distinct;
-	}
-
-	/** What a manual run read and what it computed. Neither is written to the database. */
-	record RunData(List<CTimeSeries> inputs, List<CTimeSeries> outputs)
-	{
-		static final RunData EMPTY = new RunData(List.of(), List.of());
 	}
 
 	private static final class SseProgressListener extends ProgressListener

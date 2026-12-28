@@ -10,7 +10,6 @@ import {
   Modal,
   Row,
   Spinner,
-  Table,
 } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,42 +18,10 @@ import {
   PlayFill,
   StopFill,
 } from "react-bootstrap-icons";
-import {
-  HttpMethod,
-  type ApiTimeSeriesData,
-  type ApiTimeSeriesIdentifier,
-  type ApiTimeSeriesValue,
-} from "opendcs-api";
+import { HttpMethod, type ApiTimeSeriesIdentifier } from "opendcs-api";
 import { useApi } from "../../../contexts/app/ApiContext";
-
-interface TsIdRef {
-  uniqueString?: string;
-  key?: number;
-  storageUnits?: string;
-}
-
-interface CompResults {
-  tsIds: TsIdRef[];
-  startTime: string;
-  endTime: string;
-  /**
-   * The computed values, delivered with the result. A manual run deliberately writes nothing
-   * to the database -- the operator reviews these numbers and decides -- so this is the only
-   * place the run's output exists, and there is nothing to read back from /tsdata.
-   */
-  data?: ApiTimeSeriesData[];
-  /** The input values the run read, so each computed value can be compared with them. */
-  inputs?: ApiTimeSeriesData[];
-}
-
-type RunStatus = "idle" | "running" | "success" | "error";
-
-interface RunRun {
-  tsid: ApiTimeSeriesIdentifier;
-  results: CompResults | null;
-  inputs: ApiTimeSeriesData[];
-  tsData: ApiTimeSeriesData[];
-}
+import { hasValues, parseCompResults, type CompResults } from "./compResults";
+import { RunResults, type ComputationRun, type RunStatus } from "./RunResults";
 
 interface Props {
   show: boolean;
@@ -81,72 +48,6 @@ const defaultStart = (): string => {
 
 const defaultEnd = (): string => toDatetimeLocal(new Date());
 
-/**
- * The payload is parsed straight from the event stream, so timestamps arrive as ISO strings
- * rather than the Date objects the generated client would have produced.
- */
-const withDates = (series: ApiTimeSeriesData[] = []): ApiTimeSeriesData[] =>
-  series.map((ts) => ({
-    ...ts,
-    values: ts.values?.map((v) => ({
-      ...v,
-      sampleTime:
-        v.sampleTime === undefined
-          ? undefined
-          : new Date(v.sampleTime as unknown as string),
-    })),
-  }));
-
-/** One table column: a series' values indexed by sample time. */
-interface SeriesColumn {
-  key: string;
-  label: string;
-  byTime: Map<number, ApiTimeSeriesValue>;
-}
-
-const toColumn = (
-  ts: ApiTimeSeriesData,
-  keyPrefix: string,
-  name: string,
-): SeriesColumn => {
-  const byTime = new Map<number, ApiTimeSeriesValue>();
-  ts.values?.forEach((v) => {
-    if (v.sampleTime) byTime.set(v.sampleTime.getTime(), v);
-  });
-  const units = ts.tsid?.storageUnits ? ` (${ts.tsid.storageUnits})` : "";
-  return { key: `${keyPrefix}:${name}`, label: `${name}${units}`, byTime };
-};
-
-/** Every timestamp in any column, sorted, so each time slice gets one row. */
-const pivotTimes = (columns: SeriesColumn[]): number[] => {
-  const seen = new Set<number>();
-  columns.forEach((c) => c.byTime.forEach((_, ms) => seen.add(ms)));
-  return Array.from(seen).sort((a, b) => a - b);
-};
-
-/**
- * One value, with its quality flags when the value carries any. The flag encoding is
- * database specific, so the server sends the rendered form -- screening results in particular
- * are what a reviewer is looking for before deciding whether to keep a run's output.
- */
-const ValueCell: React.FC<{ sample?: ApiTimeSeriesValue }> = ({ sample }) => {
-  if (sample?.value === undefined) return <>–</>;
-  const flags = sample.flagsDisplay?.trim();
-  return (
-    <>
-      {String(sample.value)}
-      {flags ? (
-        <span
-          className="badge bg-warning text-dark ms-1"
-          title={`flags: ${sample.flags ?? 0}`}
-        >
-          {flags}
-        </span>
-      ) : null}
-    </>
-  );
-};
-
 interface SseCallbacks {
   onLog: (msg: string) => void;
   onResults: (r: CompResults) => void;
@@ -172,7 +73,7 @@ const dispatchSseEvent = (
     callbacks.onLog(data);
   } else if (event === "Results") {
     try {
-      callbacks.onResults(JSON.parse(data) as CompResults);
+      callbacks.onResults(parseCompResults(data));
     } catch {
       callbacks.onLog(`Results: ${data}`);
     }
@@ -268,177 +169,6 @@ const TraceLog: React.FC<TraceLogProps> = ({ logs, endRef, label, maxHeight }) =
   </div>
 );
 
-const anyValues = (columns: SeriesColumn[]) => columns.some((c) => c.byTime.size > 0);
-
-interface ResultsTableProps {
-  inputs: SeriesColumn[];
-  outputs: SeriesColumn[];
-  t: (key: string) => string;
-}
-
-/**
- * Inputs and outputs side by side, one row per time slice, so each computed value can be read
- * against the inputs it came from. The time column stays pinned when the table scrolls sideways.
- */
-const ResultsTable: React.FC<ResultsTableProps> = ({ inputs, outputs, t }) => {
-  const times = useMemo(() => pivotTimes([...inputs, ...outputs]), [inputs, outputs]);
-  const grouped = inputs.length > 0;
-  const outputClass = (i: number) =>
-    grouped && i === 0 ? "run-results-first-output" : undefined;
-  const timeHeader = (
-    <th rowSpan={grouped ? 2 : 1} className="run-results-time">
-      {t("translation:date_time")}
-    </th>
-  );
-
-  return (
-    <div className="run-results">
-      <Table
-        size="sm"
-        bordered
-        hover
-        className="font-monospace mb-0"
-        style={{ fontSize: "0.8rem" }}
-      >
-        <thead className="table-dark sticky-top">
-          {grouped && (
-            <tr>
-              {timeHeader}
-              <th colSpan={inputs.length}>{t("computations:run.inputs")}</th>
-              {outputs.length > 0 && (
-                <th colSpan={outputs.length} className={outputClass(0)}>
-                  {t("computations:run.outputs")}
-                </th>
-              )}
-            </tr>
-          )}
-          <tr>
-            {!grouped && timeHeader}
-            {inputs.map((c) => (
-              <th key={c.key}>{c.label}</th>
-            ))}
-            {outputs.map((c, i) => (
-              <th key={c.key} className={outputClass(i)}>
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {times.map((ms) => (
-            <tr key={ms}>
-              <td className="run-results-time text-nowrap">
-                {new Date(ms).toLocaleString()}
-              </td>
-              {inputs.map((c) => (
-                <td key={c.key}>
-                  <ValueCell sample={c.byTime.get(ms)} />
-                </td>
-              ))}
-              {outputs.map((c, i) => (
-                <td key={c.key} className={outputClass(i)}>
-                  <ValueCell sample={c.byTime.get(ms)} />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-    </div>
-  );
-};
-
-interface RunResultProps {
-  run: RunRun;
-  results: CompResults;
-  isGroup: boolean;
-  status: RunStatus;
-  t: (key: string) => string;
-}
-
-const RunResult: React.FC<RunResultProps> = ({ run, results, isGroup, status, t }) => {
-  const unknown = t("computations:run.unknown_ts");
-  const inputs = useMemo(
-    () =>
-      run.inputs.map((ts, i) =>
-        toColumn(ts, `in${i}`, ts.tsid?.uniqueString ?? unknown),
-      ),
-    [run.inputs, unknown],
-  );
-  const outputs = useMemo(
-    () =>
-      run.tsData.map((ts, i) =>
-        toColumn(
-          ts,
-          `out${i}`,
-          ts.tsid?.uniqueString ?? results.tsIds[i]?.uniqueString ?? unknown,
-        ),
-      ),
-    [run.tsData, results.tsIds, unknown],
-  );
-
-  // Said alongside the table, not instead of it: the inputs are still worth seeing when the
-  // run computed nothing.
-  let note: string | null = null;
-  if (results.tsIds.length === 0) {
-    note = t("computations:run.no_outputs");
-  } else if (!anyValues(outputs) && status === "success") {
-    note = `${results.tsIds.map((id) => id.uniqueString ?? unknown).join(", ")} — ${t(
-      "computations:run.no_data",
-    )}`;
-  }
-  const showTable = anyValues(inputs) || anyValues(outputs);
-  if (!showTable && note === null) return null;
-
-  return (
-    <div className="mt-2">
-      {isGroup && (
-        <div
-          className="fw-semibold mb-1 font-monospace"
-          style={{ fontSize: "0.85rem" }}
-        >
-          {run.tsid.uniqueString ?? unknown}
-        </div>
-      )}
-      {note !== null && (
-        <p className="text-muted mb-1" style={{ fontSize: "0.85rem" }}>
-          {note}
-        </p>
-      )}
-      {showTable && <ResultsTable inputs={inputs} outputs={outputs} t={t} />}
-    </div>
-  );
-};
-
-interface ResultsSectionProps {
-  runs: RunRun[];
-  isGroup: boolean;
-  status: RunStatus;
-  t: (key: string) => string;
-}
-
-const ResultsSection: React.FC<ResultsSectionProps> = ({
-  runs,
-  isGroup,
-  status,
-  t,
-}) => (
-  <>
-    {runs.map((run, i) =>
-      run.results === null ? null : (
-        <RunResult
-          key={run.tsid.key ?? run.tsid.uniqueString ?? i}
-          run={run}
-          results={run.results}
-          isGroup={isGroup}
-          status={status}
-          t={t}
-        />
-      ),
-    )}
-  </>
-);
-
 export const RunComputationModal: React.FC<Props> = ({
   show,
   computationId,
@@ -455,7 +185,7 @@ export const RunComputationModal: React.FC<Props> = ({
   const [endValue, setEndValue] = useState(defaultEnd);
   const [status, setStatus] = useState<RunStatus>("idle");
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [runs, setRuns] = useState<RunRun[]>([]);
+  const [runs, setRuns] = useState<ComputationRun[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // When detached the trace renders in its own window instead of inside the
   // run dialog, so a long trace no longer pushes the time range and results
@@ -522,24 +252,18 @@ export const RunComputationModal: React.FC<Props> = ({
   }, []);
 
   /**
-   * Take the computed values from the run's own result. Nothing is fetched, because a manual
-   * run does not write to the database -- these values exist only in this response.
+   * Name any output the run described but returned no series for, rather than leaving an
+   * unexplained gap in the table.
    */
-  const readTsData = useCallback(
-    (results: CompResults): ApiTimeSeriesData[] => {
-      const data = withDates(results.data);
-      // Name any output the run described but returned no series for, rather than leaving an
-      // unexplained gap in the table.
-      const returned = new Set(
-        data.map((ts) => ts.tsid?.uniqueString).filter((n): n is string => !!n),
-      );
+  const reportMissingOutputs = useCallback(
+    (results: CompResults) => {
+      const returned = new Set(results.data.map((ts) => ts.tsid?.uniqueString));
       const missing = results.tsIds
         .map((id) => id.uniqueString)
-        .filter((name): name is string => !!name && !returned.has(name));
+        .filter((name) => name && !returned.has(name));
       if (missing.length > 0) {
         appendLog(`${t("computations:run.unresolved_outputs")}: ${missing.join(", ")}`);
       }
-      return data;
     },
     [appendLog, t],
   );
@@ -584,7 +308,7 @@ export const RunComputationModal: React.FC<Props> = ({
       startIso: string,
       endIso: string,
       abort: AbortController,
-    ): Promise<RunRun | null> => {
+    ): Promise<ComputationRun | null> => {
       if (!computationId) return null;
       const ctx = conf.baseServer.makeRequestContext("/runcomputation", HttpMethod.GET);
       ctx.setQueryParam("computationid", String(computationId));
@@ -594,15 +318,10 @@ export const RunComputationModal: React.FC<Props> = ({
       const { results, hadError } = await streamComputation(ctx.getUrl(), abort);
       // null signals an SSE ERROR event — caller should not set success status
       if (hadError) return null;
-      if (!results) return { tsid: tsid ?? {}, results, inputs: [], tsData: [] };
-      return {
-        tsid: tsid ?? {},
-        results,
-        inputs: withDates(results.inputs),
-        tsData: readTsData(results),
-      };
+      if (results) reportMissingOutputs(results);
+      return { tsid: tsid ?? {}, results };
     },
-    [computationId, conf, streamComputation, readTsData],
+    [computationId, conf, streamComputation, reportMissingOutputs],
   );
 
   /** Sequential loop over selected group TS IDs. Returns true if an SSE ERROR was received. */
@@ -615,7 +334,7 @@ export const RunComputationModal: React.FC<Props> = ({
       const toRun = groupTsIds.filter(
         (ts) => ts.key !== undefined && selectedKeys.has(ts.key),
       );
-      const accumulated: RunRun[] = [];
+      const accumulated: ComputationRun[] = [];
       for (const tsid of toRun) {
         if (abort.signal.aborted) break;
         appendLog(
@@ -723,8 +442,9 @@ export const RunComputationModal: React.FC<Props> = ({
 
   const running = status === "running";
   const hasAnyResults = runs.length > 0;
-  const hasValues = runs.some((r) =>
-    [...r.inputs, ...r.tsData].some((ts) => (ts.values?.length ?? 0) > 0),
+  const hasTable = runs.some(
+    ({ results }) =>
+      results !== null && (hasValues(results.inputs) || hasValues(results.data)),
   );
   const canRun =
     !!computationId &&
@@ -734,7 +454,7 @@ export const RunComputationModal: React.FC<Props> = ({
 
   return (
     <>
-      <Modal show={show} onHide={handleHide} size={hasValues ? "xl" : "lg"}>
+      <Modal show={show} onHide={handleHide} size={hasTable ? "xl" : "lg"}>
         <Modal.Header closeButton>
           <Modal.Title className="h5 mb-0">
             {t("computations:run.title")}
@@ -896,7 +616,7 @@ export const RunComputationModal: React.FC<Props> = ({
           {hasAnyResults && (
             <div className="mt-2">
               <strong>{t("computations:run.results_title")}</strong>
-              <ResultsSection runs={runs} isGroup={isGroup} status={status} t={t} />
+              <RunResults runs={runs} isGroup={isGroup} status={status} />
             </div>
           )}
         </Modal.Body>

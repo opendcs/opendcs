@@ -5,14 +5,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-import decodes.cwms.CwmsTsId;
 import decodes.sql.DbKey;
-import decodes.tsdb.CTimeSeries;
-import decodes.tsdb.DbAlgorithmExecutive;
 import decodes.tsdb.DbCompAlgorithm;
 import decodes.tsdb.DbCompParm;
 import decodes.tsdb.DbComputation;
-import decodes.tsdb.ParmRef;
 import decodes.tsdb.TsGroup;
 import org.junit.jupiter.api.Test;
 import org.opendcs.odcsapi.beans.ApiCompParm;
@@ -24,8 +20,6 @@ import org.opendcs.odcsapi.util.DTOMappers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 final class ComputationResourcesTest
 {
 	@Test
@@ -244,45 +238,5 @@ final class ComputationResourcesTest
 		assertEquals(dbComp.getAppId().getValue(), apiComp.getProcessId());
 		assertEquals(dbComp.getApplicationName(), apiComp.getProcessName());
 		assertEquals(dbComp.getAlgorithmId().getValue(), apiComp.getAlgorithmId());
-	}
-
-	@Test
-	void testInputsOfReadsBoundInputsInDeclaredOrder()
-	{
-		CTimeSeries stage = series("SITE.Stage.Inst.1Hour.0.raw");
-		CTimeSeries flow = series("SITE.Flow.Inst.1Hour.0.raw");
-		DbAlgorithmExecutive executive = mock(DbAlgorithmExecutive.class);
-		when(executive.getInputNames()).thenReturn(new String[]{"input2", "input1", "unused", "notMapped"});
-		when(executive.getParmRef("input1")).thenReturn(new ParmRef("input1", null, stage));
-		when(executive.getParmRef("input2")).thenReturn(new ParmRef("input2", null, flow));
-		// An optional role the computation leaves blank: bound to a series with no identifier.
-		when(executive.getParmRef("unused")).thenReturn(new ParmRef("unused", null, new CTimeSeries(DbKey.NullKey, "1Hour", "")));
-		DbComputation comp = mock(DbComputation.class);
-		when(comp.getExecutive()).thenReturn(executive);
-		// Never prepared, so it read nothing.
-		DbComputation unprepared = mock(DbComputation.class);
-
-		List<CTimeSeries> inputs = ComputationResources.inputsOf(List.of(comp, unprepared));
-
-		assertEquals(List.of(flow, stage), inputs);
-	}
-
-	@Test
-	void testDistinctByNameKeepsFirstOfEachSeries()
-	{
-		CTimeSeries first = series("SITE.Flow.Inst.1Hour.0.raw");
-		CTimeSeries again = series("SITE.Flow.Inst.1Hour.0.raw");
-		CTimeSeries other = series("OTHER.Flow.Inst.1Hour.0.raw");
-
-		var distinct = ComputationResources.distinctByName(List.of(first, other, again));
-
-		assertEquals(List.of(first, other), List.copyOf(distinct.values()));
-	}
-
-	private static CTimeSeries series(String uniqueString)
-	{
-		CwmsTsId tsid = new CwmsTsId();
-		tsid.setUniqueString(uniqueString);
-		return new CTimeSeries(tsid);
 	}
 }

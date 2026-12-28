@@ -96,7 +96,7 @@ public final class DTOMappers
 		{
 			TimedVariable value = cts.findNext(current);
 
-			if (value == null)
+			if (value == null || value.getTime().after(end))
 			{
 				break;
 			}
@@ -120,6 +120,11 @@ public final class DTOMappers
 	{
 		final var valString = value.valueString();
 		Double val = valString != null && !valString.isBlank() ? Double.parseDouble(valString) : null;
+		if (val != null && val.isInfinite())
+		{
+			// How the databases mark a missing value; the API reports missing as null.
+			val = null;
+		}
 		ApiTimeSeriesValue apiValue = new ApiTimeSeriesValue(value.getTime(), val, value.getFlags());
 		if (flagRenderer != null)
 		{

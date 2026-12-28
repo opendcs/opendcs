@@ -216,11 +216,15 @@ export const InputsShareRowsWithOutputs: Story = {
                         key: 77,
                         storageUnits: "ft",
                       },
+                      // The run converted this input, so its values are not in storage units.
+                      units: "m",
                       values: [
                         { sampleTime: "2026-06-01T00:00:00Z", value: 101.5 },
                         { sampleTime: "2026-06-01T01:00:00Z", value: 102.75 },
                         // Nothing was computed for this slice.
                         { sampleTime: "2026-06-01T02:00:00Z", value: 103.125 },
+                        // The input is missing here; the server sends that as null.
+                        { sampleTime: "2026-06-01T03:00:00Z", value: null },
                       ],
                     },
                   ],
@@ -255,13 +259,17 @@ export const InputsShareRowsWithOutputs: Story = {
     const inputOnly = screen.getByText("103.125").closest("tr") as HTMLElement;
     expect(inputOnly.lastElementChild).toHaveTextContent("–");
 
+    // A missing input reads as a gap too, not as the word "null".
+    const missing = inputOnly.nextElementSibling as HTMLElement;
+    expect(within(missing).getAllByText("–")).toHaveLength(2);
+
     // Inputs come first, then outputs, each under its own heading.
     const timeLabel = i18n.t("translation:date_time");
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       timeLabel,
       i18n.t("computations:run.inputs"),
       i18n.t("computations:run.outputs"),
-      "TESTSITE.Stage.Inst.1Hour.0.raw (ft)",
+      "TESTSITE.Stage.Inst.1Hour.0.raw (m)",
       "TESTSITE.Flow.Inst.1Hour.0.rev (cms)",
     ]);
 

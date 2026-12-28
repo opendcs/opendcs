@@ -54,6 +54,7 @@ import org.opendcs.odcsapi.errorhandling.WebAppException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -186,6 +187,21 @@ final class TimeSeriesResourcesTest
 		assertEquals(1, values.size());
 		assertEquals(tv.getTime(), values.get(0).getSampleTime());
 		assertEquals(tv.getDoubleValue(), values.get(0).getValue());
+	}
+
+	/** Databases mark a missing value with infinity; the API contract is null. */
+	@Test
+	void testMissingValueIsNull()
+	{
+		Date time = new Date();
+		TimedVariable missing = new TimedVariable(Double.NEGATIVE_INFINITY);
+		missing.setTime(time);
+		List<ApiTimeSeriesValue> values = new ArrayList<>();
+
+		processSample(missing, time, time, values);
+
+		assertNull(values.get(0).getValue());
+		assertEquals(time, values.get(0).getSampleTime());
 	}
 
 	private void assertMatch(TimeSeriesIdentifier id, ApiTimeSeriesIdentifier apiId)

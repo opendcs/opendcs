@@ -13,7 +13,9 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -626,6 +628,7 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
                     var mapper = new ObjectMapperContextResolver().getContext(ApiCompResults.class);
                     var compResult = mapper.readValue(resultData, ApiCompResults.class);
                     assertNotNull(compResult);
+                    assertInputsReturned(comp, compResult);
 		            var dataOut = compResult.getData();
                     assertNotNull(dataOut);
                     dataOut.stream()
@@ -655,6 +658,32 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
                            });
                 }
             }
+    }
+
+    /**
+     * The run returns every input it was assigned, so a reviewer can compare them with the outputs.
+     * A series the computation also writes is reported once, as an output.
+     */
+    private static void assertInputsReturned(DbComputation comp, ApiCompResults compResult)
+    {
+        Set<String> expected = new TreeSet<>();
+        Set<String> outputs = new TreeSet<>();
+        for (var parm: comp.getParmList())
+        {
+            var tsId = comp.getExecutive().getParmTsId(parm.getRoleName());
+            if (tsId != null)
+            {
+                (parm.isInput() ? expected : outputs).add(tsId.getUniqueString());
+            }
+        }
+        expected.removeAll(outputs);
+
+        Set<String> returned = new TreeSet<>();
+        compResult.getInputs().forEach(input -> returned.add(input.getTsid().getUniqueString()));
+        assertEquals(expected, returned,
+                "The run must return the inputs it read");
+        assertTrue(compResult.getInputs().stream().anyMatch(input -> !input.getValues().isEmpty()),
+                "The returned inputs carry no values");
     }
 
     private DbCompParm roleForTs(DbComputation rawComp, DbComputation concreteComp, TimeSeriesIdentifier tsId)
