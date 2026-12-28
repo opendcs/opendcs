@@ -31,7 +31,7 @@ export const EvaluateGroupModal: React.FC<EvaluateGroupModalProps> = ({
   groupName,
   dirty = false,
 }) => {
-  const [t] = useTranslation(["tsgroups", "translation"]);
+  const [t] = useTranslation(["tsgroups", "timeseries", "translation"]);
   const {
     data: expanded = [],
     isFetching,

@@ -18,22 +18,10 @@
   "cancel_for": "Bearbeitung der Zeitreihengruppe {{id}} abbrechen",
   "members": {
     "title": "Mitglieder der Zeitreihengruppe",
-    "header": {
-      "Key": "Schlüssel",
-      "TimeSeries": "Zeitreihe",
-      "Location": "Ort",
-      "Param": "Parameter",
-      "ParamType": "Parametertyp",
-      "Interval": "Intervall",
-      "Duration": "Dauer",
-      "Version": "Version",
-      "Description": "Beschreibung"
-    },
     "add": "Zeitreihen hinzufügen",
     "add_none": "Keine Zeitreihen zum Hinzufügen verfügbar.",
     "add_selected": "{{count}} ausgewählte hinzufügen",
     "select_all": "Alle Zeitreihen auswählen",
-    "select": "Zeitreihe {{name}} auswählen",
     "remove": "Zeitreihe {{name}} aus der Gruppe entfernen"
   },
   "subgroups": {
