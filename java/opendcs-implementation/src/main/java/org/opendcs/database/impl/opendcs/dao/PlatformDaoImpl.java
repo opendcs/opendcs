@@ -76,6 +76,8 @@ public class PlatformDaoImpl implements PlatformDao
     private static final String DELETE_PLATFORM_SENSORS = "deletePlatformSensor";
     private static final String DELETE_PLATFORM_SENSOR_PROPERTIES = "deletePlatformSensorProperties";
     private static final String DELETE_TRANSPORT_MEDIUM = "deleteTransportMedium";
+    private static final String DELETE_PLATFORM_STATUS = "deletePlatformStatus";
+    private static final String DELETE_DACQ_EVENTS = "deleteDacqEvents";
     private static final String INSERT_TRANSPORT_MEDIUM = "insertTransportMedium";
     private static final String INSERT_PLATFORM_SENSOR = "insertPlatformSensor";
     private static final String INSERT_PLATFORM_SENSOR_PROPERTY = "insertPlatformSensorProperty";
@@ -443,6 +445,8 @@ public class PlatformDaoImpl implements PlatformDao
                        .orElseThrow(() -> new OpenDcsDataException(SqlErrorMessages.NO_JDBI_HANDLE));
         var deletePlatformTemplate = queries.getInstanceOf(DELETE_PLATFORM);
 
+        deletePlatformStatus(handle, id);
+        deleteDacqEvents(handle, id);
         deleteTransportMediums(handle, id);
         deletePlatformSensors(handle, id);
         deletePlatformProperties(handle, id);
@@ -450,6 +454,24 @@ public class PlatformDaoImpl implements PlatformDao
         try (var deletePlatform = handle.createUpdate(deletePlatformTemplate.render()))
         {
             deletePlatform.bind(PlatformMapper.Columns.ID.column(), id).execute();
+        }
+    }
+
+    private void deletePlatformStatus(Handle handle, DbKey id)
+    {
+        var deletePlatformStatusTemplate = queries.getInstanceOf(DELETE_PLATFORM_STATUS);
+        try (var deletePlatformStatus = handle.createUpdate(deletePlatformStatusTemplate.render()))
+        {
+            deletePlatformStatus.bind(PlatformMapper.Columns.ID.column(), id).execute();
+        }
+    }
+
+    private void deleteDacqEvents(Handle handle, DbKey id)
+    {
+        var deleteDacqEventsTemplate = queries.getInstanceOf(DELETE_DACQ_EVENTS);
+        try (var deleteDacqEvents = handle.createUpdate(deleteDacqEventsTemplate.render()))
+        {
+            deleteDacqEvents.bind(PlatformMapper.Columns.ID.column(), id).execute();
         }
     }
 

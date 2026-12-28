@@ -1231,16 +1231,21 @@ public abstract class TimeSeriesDb implements HasProperties, DatabaseConnectionO
         TimeSeriesIdentifier tsid = cts.getTimeSeriesIdentifier();
         if (tsid != null)
         {
+            String storageUnits = tsid.getStorageUnits();
+            if (storageUnits == null)
+            {
+                storageUnits = getStorageUnitsForDataType(tsid.getDataType());
+            }
             if (cts.getUnitsAbbr() != null
-             && tsid.getStorageUnits() != null
-             && !cts.getUnitsAbbr().equalsIgnoreCase(tsid.getStorageUnits()))
+             && storageUnits != null
+             && !cts.getUnitsAbbr().equalsIgnoreCase(storageUnits))
             {
                 ret = Database.getDb().unitConverterSet.get(
-                    EngineeringUnit.getEngineeringUnit(tsid.getStorageUnits()),
+                    EngineeringUnit.getEngineeringUnit(storageUnits),
                     EngineeringUnit.getEngineeringUnit(cts.getUnitsAbbr()));
             }
             else if (cts.getUnitsAbbr() == null)
-                cts.setUnitsAbbr(tsid.getStorageUnits());
+                cts.setUnitsAbbr(storageUnits);
         }
         return ret;
     }

@@ -70,6 +70,10 @@ deletePlatformSensorProperties() ::= "delete from platformsensorproperty where p
 
 deleteTransportMedium() ::= "delete from transportmedium where platformid = :id"
 
+deletePlatformStatus() ::= "delete from platform_status where platform_id = :id"
+
+deleteDacqEvents() ::= "delete from dacq_event where platform_id = :id"
+
 insertTransportMedium() ::= <<
 insert into transportmedium(
     platformid, mediumtype, mediumid, scriptname, channelnum, assignedtime, transmitwindow, 
