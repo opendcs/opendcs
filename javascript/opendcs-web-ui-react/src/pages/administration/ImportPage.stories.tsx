@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-// eslint-disable-next-line storybook/use-storybook-testing-library
-import { act, fireEvent } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import { expect } from "storybook/test";
 import { ImportPage } from "./ImportPage";
 
@@ -11,103 +10,103 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const ImportTypes: Story = {
-  play: async ({ mount }) => {
-    await mount();
-  },
-};
-
 export const PreviewAndImport: Story = {
+  parameters: {
+    msw: {
+      handlers: [
+        http.post("/odcsapi/import/preview", async ({ request }) => {
+          if ((await request.text()) !== "<Computations/>") return HttpResponse.error();
+          return HttpResponse.json({
+            success: true,
+            uploadId: "abc",
+            importType: "computations",
+            counts: { Computation: 3 },
+          });
+        }),
+        http.post("/odcsapi/import/abc/confirm", ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          if (
+            params.get("keepOld") !== "true" ||
+            params.get("createTimeSeries") !== "true"
+          )
+            return HttpResponse.error();
+          return HttpResponse.json({
+            success: true,
+            message: "Imported 3 computations.",
+          });
+        }),
+      ],
+    },
+  },
   play: async ({ mount, parameters, userEvent }) => {
     const canvas = await mount();
     const t = (key: string) => parameters.i18n.t(`administration:${key}`);
-    await act(async () =>
-      userEvent.click(
-        await canvas.findByRole("button", { name: t("decodesImportTitle") }),
-      ),
+    await userEvent.upload(
+      await canvas.findByLabelText(t("chooseFile")),
+      new File(["<Computations/>"], "computations.xml"),
     );
-    expect(canvas.queryByText(t("timeSeriesImportTitle"))).not.toBeInTheDocument();
-    const preview = canvas.getByRole("button", { name: t("decodesImport.preview") });
-    const importButton = canvas.getByRole("button", {
-      name: t("decodesImport.import"),
-    });
-    expect(preview).toBeDisabled();
-    expect(importButton).toBeDisabled();
-
-    await act(async () =>
-      userEvent.upload(
-        canvas.getByLabelText(t("decodesImport.chooseFile")),
-        new File(["<Database/>"], "decodes.xml", { type: "application/xml" }),
-      ),
-    );
-    expect(preview).toBeEnabled();
-    expect(
-      (canvas.getByLabelText(t("decodesImport.chooseFile")) as HTMLInputElement)
-        .files?.[0]?.name,
-    ).toBe("decodes.xml");
-    expect(importButton).toBeDisabled();
-    await act(async () => userEvent.click(preview));
-    const log = canvas.getByRole("log");
-    expect(log).toHaveTextContent("[Sample preview] Preview complete.");
-    expect(importButton).toBeEnabled();
-    await act(async () => userEvent.click(importButton));
-    expect(log).toHaveTextContent("[Sample import] Simulation complete.");
-    await act(async () =>
-      userEvent.click(
-        canvas.getByRole("button", { name: t("decodesImport.clearLog") }),
-      ),
-    );
-    expect(log).toHaveTextContent(t("decodesImport.emptyLog"));
-    await act(async () =>
-      userEvent.click(canvas.getByRole("button", { name: t("decodesImport.back") })),
-    );
-    expect(canvas.getByText(t("timeSeriesImportTitle"))).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: t("preview") }));
+    await expect(await canvas.findByText("Computation: 3")).toBeVisible();
+    await userEvent.click(canvas.getByLabelText(t("keepOld")));
+    await userEvent.click(canvas.getByLabelText(t("createTimeSeries")));
+    await userEvent.click(canvas.getByRole("button", { name: t("import") }));
+    await expect(await canvas.findByText("Imported 3 computations.")).toBeVisible();
   },
 };
 
-export const DropFileAndResetPreview: Story = {
+export const FailedPreview: Story = {
+  parameters: {
+    msw: {
+      handlers: [
+        http.post(
+          "/odcsapi/import/preview",
+          () => new HttpResponse(null, { status: 400 }),
+        ),
+      ],
+    },
+  },
   play: async ({ mount, parameters, userEvent }) => {
     const canvas = await mount();
     const t = (key: string) => parameters.i18n.t(`administration:${key}`);
-    await act(async () =>
-      userEvent.click(
-        await canvas.findByRole("button", { name: t("decodesImportTitle") }),
-      ),
+    await userEvent.upload(
+      await canvas.findByLabelText(t("chooseFile")),
+      new File(["invalid"], "samples.input"),
     );
-    const dropArea = canvas.getByText(t("decodesImport.dropFile")).parentElement!;
-    const drop = (files: File[]) =>
-      act(async () => {
-        const dataTransfer = new DataTransfer();
-        files.forEach((file) => dataTransfer.items.add(file));
-        fireEvent(dropArea, new DragEvent("drop", { bubbles: true, dataTransfer }));
-      });
-    await drop([new File(["<Database/>"], "dropped.xml")]);
-    expect(canvas.getByRole("log")).toHaveTextContent("dropped.xml");
-    const fileInput = canvas.getByLabelText(
-      t("decodesImport.chooseFile"),
-    ) as HTMLInputElement;
-    expect(fileInput.files?.[0]?.name).toBe("dropped.xml");
-    await act(async () =>
-      userEvent.click(canvas.getByRole("button", { name: t("decodesImport.preview") })),
-    );
-    const importButton = canvas.getByRole("button", {
-      name: t("decodesImport.import"),
-    });
-    expect(importButton).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: t("preview") }));
+    await expect(await canvas.findByText(t("previewFailed"))).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: t("import") }),
+    ).not.toBeInTheDocument();
+  },
+};
 
-    await drop([new File(["<Database/>"], "replacement.xml")]);
-    expect(fileInput.files?.[0]?.name).toBe("replacement.xml");
-    expect(importButton).toBeDisabled();
-    expect(canvas.getByRole("log")).not.toHaveTextContent(
-      "[Sample preview] Preview complete.",
+export const ImportWithProblems: Story = {
+  parameters: {
+    msw: {
+      handlers: [
+        http.post("/odcsapi/import/preview", () =>
+          HttpResponse.json({ success: true, uploadId: "abc", importType: "decodes" }),
+        ),
+        http.post("/odcsapi/import/abc/confirm", () =>
+          HttpResponse.json({
+            success: false,
+            message:
+              "Import completed with problems:\n\nNWO-TFSD: Unable to write config.\nNWO-DRMT: Unable to write config.",
+          }),
+        ),
+      ],
+    },
+  },
+  play: async ({ mount, parameters, userEvent }) => {
+    const canvas = await mount();
+    const t = (key: string) => parameters.i18n.t(`administration:${key}`);
+    await userEvent.upload(
+      await canvas.findByLabelText(t("chooseFile")),
+      new File(["<Database/>"], "decodes.xml"),
     );
-    await drop([new File(["plain text"], "invalid.txt")]);
-    expect(fileInput.files?.length).toBe(0);
-    expect(canvas.getByText(t("decodesImport.invalidFile"))).toBeInTheDocument();
-    expect(
-      canvas.getByRole("button", { name: t("decodesImport.preview") }),
-    ).toBeDisabled();
-    await drop([new File([""], "one.xml"), new File([""], "two.xml")]);
-    expect(canvas.getByText(t("decodesImport.invalidFile"))).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: t("preview") }));
+    await userEvent.click(await canvas.findByRole("button", { name: t("import") }));
+    const result = await canvas.findByText(/NWO-TFSD/);
+    await expect(result.innerText).toContain("Unable to write config.\nNWO-DRMT");
   },
 };

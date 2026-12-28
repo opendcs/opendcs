@@ -25,8 +25,11 @@ public final class ApiTimeSeriesValue
 	@Schema(description = "The time the value was sampled.", example = "2023-10-15T12:34:56Z")
 	private Date sampleTime = null;
 
-	@Schema(description = "The recorded value.", example = "123.45")
-	private double value = 0.0;
+	@Schema(description = """
+		The recorded value. If the value was flagged as missing it is returned as null instead of an implementation
+		specific representation.
+		""", example = "123.45")
+	private Double value = 0.0;
 
 	@Schema(description = "Flags associated with the value, encoded as a long integer.", example = "1")
 	private long flags = 0;
@@ -40,7 +43,7 @@ public final class ApiTimeSeriesValue
 	{
 	}
 	
-	public ApiTimeSeriesValue(Date sampleTime, double value, long flags)
+	public ApiTimeSeriesValue(Date sampleTime, Double value, long flags)
 	{
 		super();
 		this.sampleTime = sampleTime;
@@ -58,12 +61,12 @@ public final class ApiTimeSeriesValue
 		this.sampleTime = sampleTime;
 	}
 
-	public double getValue()
+	public Double getValue()
 	{
 		return value;
 	}
 
-	public void setValue(double value)
+	public void setValue(Double value)
 	{
 		this.value = value;
 	}

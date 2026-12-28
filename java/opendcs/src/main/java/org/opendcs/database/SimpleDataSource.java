@@ -127,11 +127,92 @@ public class SimpleDataSource implements DataSource, ConnectionPoolMXBean
         return false;
     }
 
+    @FunctionalInterface
+    interface ConnectionFactory
+    {
+        Connection open() throws SQLException;
+    }
+
+    @FunctionalInterface
+    interface RetryWait
+    {
+        void sleep(long millis) throws InterruptedException;
+    }
+
+    private Connection openConnection(ConnectionFactory factory) throws SQLException
+    {
+        return openConnection(factory, retryDelaySeconds(url), Thread::sleep);
+    }
+
+    private static boolean isOracle(String url)
+    {
+        return url != null && url.startsWith("jdbc:oracle:");
+    }
+
+    static int retryDelaySeconds(String url)
+    {
+        if (!isOracle(url))
+        {
+            return 0;
+        }
+        String value = System.getProperty("opendcs.test.oracle.retry12516", "0");
+        try
+        {
+            int delay = Integer.parseInt(value);
+            if (delay >= 0)
+            {
+                return delay;
+            }
+        }
+        catch (NumberFormatException invalid)
+        {
+            throw new IllegalArgumentException("opendcs.test.oracle.retry12516 must be a nonnegative integer", invalid);
+        }
+        throw new IllegalArgumentException("opendcs.test.oracle.retry12516 must be a nonnegative integer");
+    }
+
+    static Connection openConnection(ConnectionFactory factory, int delay, RetryWait wait) throws SQLException
+    {
+        try
+        {
+            return factory.open();
+        }
+        catch (SQLException refusal)
+        {
+            if (delay == 0 || refusal.getErrorCode() != 12516)
+            {
+                throw refusal;
+            }
+            log.warn("Oracle refused a connection (ORA-12516). Retrying once in {} seconds.", delay);
+            try
+            {
+                wait.sleep(delay * 1000L);
+            }
+            catch (InterruptedException interrupted)
+            {
+                Thread.currentThread().interrupt();
+                log.warn("Oracle connection retry interrupted");
+                throw refusal;
+            }
+            try
+            {
+                Connection connection = factory.open();
+                log.info("Oracle connection retry recovered");
+                return connection;
+            }
+            catch (SQLException failure)
+            {
+                log.warn("Oracle connection retry failed with JDBC vendor code {}", failure.getErrorCode());
+                throw failure;
+            }
+        }
+    }
+
     @Override
     public Connection getConnection() throws SQLException
     {
         final WrappedConnection wc = new WrappedConnection(
-            DriverManager.getConnection(url, properties),
+            openConnection(() -> DriverManager.getConnection(url, properties)),
             c ->
             {
                 c.getRealConnection().close();
@@ -152,7 +233,7 @@ public class SimpleDataSource implements DataSource, ConnectionPoolMXBean
     public Connection getConnection(String username, String password) throws SQLException
     {
         final WrappedConnection wc = new WrappedConnection(
-            DriverManager.getConnection(url, username, password),
+            openConnection(() -> DriverManager.getConnection(url, username, password)),
             c ->
             {
                 c.getRealConnection().close();
