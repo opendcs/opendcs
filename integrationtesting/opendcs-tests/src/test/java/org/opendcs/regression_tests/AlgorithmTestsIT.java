@@ -283,19 +283,11 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
         final var testName = "Initalize Data";
         return DynamicTest.dynamicTest(testName, () -> {
 
+            File compFile = null;
             for (File comp_data : ctx.test.listFiles())
             {
-                // Process comp xml
                 String name = comp_data.getName();
-                if (name.contains("Comp.xml"))
-                {
-                    log.info("Comps: " + comp_data.getAbsolutePath());
-                    String compstr = comp_data.getAbsolutePath();
-                    List<String> compxml =  Arrays.asList(compstr);
-                    ImportComp ic = new ImportComp(tsDb, true, false, compxml);
-                    ic.runApp();
-                }
-                else if (name.contains(".config"))
+                if (name.contains(".config"))
                 {
                     log.info("Has config: " + comp_data.getAbsolutePath());
                     ctx.config = TestConfig.read(comp_data);
@@ -306,14 +298,30 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
                     log.info("Found SQL file: " + comp_data.getAbsolutePath());
 					ctx.helper.executeSqlFile(db, comp_data);
                 }
+                else if (name.contains("Comp.xml"))
+                {
+                    compFile = comp_data;
+                }
             }
 
+            // Load the time series before importing the computation. ImportComp resolves each
+            // parameter by looking up its time series, so importing the computation first
+            // leaves the parameters unbound and the computation cannot read its inputs.
             ctx.inputTS = ctx.helper.loadTSimport(buildFilePath(ctx.test.getAbsolutePath(),"timeseries","inputs"), ctx.importer);
             ctx.outputTS = ctx.helper.loadTSimport(buildFilePath(ctx.test.getAbsolutePath(),"timeseries","outputs"), ctx.importer);
             ctx.expectedOutputTS = ctx.helper.loadTSimport(buildFilePath(ctx.test.getAbsolutePath(),"timeseries","expectedOutputs"), ctx.importer);
 
             ctx.helper.loadRatingimport(buildFilePath(ctx.test.getAbsolutePath(),"rating"));
             ctx.helper.loadScreenings(buildFilePath(ctx.test.getAbsolutePath(), "screenings"));
+
+            if (compFile != null)
+            {
+                log.info("Comps: " + compFile.getAbsolutePath());
+                String compstr = compFile.getAbsolutePath();
+                List<String> compxml =  Arrays.asList(compstr);
+                ImportComp ic = new ImportComp(tsDb, true, false, compxml);
+                ic.runApp();
+            }
 
             ctx.comp = ((ThrowingSupplier<DbComputation,Exception>)() ->
             {
