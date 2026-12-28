@@ -5,7 +5,7 @@ import {
   MultiSelectorModal,
   type ChooserColumnDef,
 } from "../../../components/data-table";
-import { tsIdColumns } from "./tsIdColumns";
+import { tsIdColumns } from "../timeseries/tsIdColumns";
 
 export interface TsGroupMembersAddModalProps {
   show: boolean;

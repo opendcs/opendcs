@@ -7,7 +7,7 @@ import {
   type HeaderButton,
   type RowAction,
 } from "../../../components/data-table";
-import { tsIdColumns } from "./tsIdColumns";
+import { tsIdColumns } from "../timeseries/tsIdColumns";
 import { TsGroupMembersAddModal } from "./TsGroupMembersAddModal";
 
 export interface TsGroupMembersTableProperties {

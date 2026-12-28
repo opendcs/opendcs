@@ -1,6 +1,8 @@
 import type { ApiTimeSeriesIdentifier } from "opendcs-api";
 import type { ColumnDef } from "../../../components/data-table";
-import { tsidParts } from "../timeseries/tsidParts";
+import { tsidParts } from "./tsidParts";
+
+export const TSID_COLUMN = "uniqueString";
 
 /**
  * Column set shared by the members table and its chooser: the identifier plus
@@ -13,7 +15,7 @@ export const tsIdColumns = <T extends ApiTimeSeriesIdentifier>(
 ): ColumnDef<T>[] => [
   { data: "key", header: t("tsgroups:members.header.Key"), type: "num" },
   {
-    data: "uniqueString",
+    data: TSID_COLUMN,
     header: t("tsgroups:members.header.TimeSeries"),
     defaultContent: "",
   },
