@@ -28,6 +28,7 @@ import decodes.db.DatabaseException;
 import decodes.db.Site;
 import decodes.sql.DbKey;
 import decodes.tsdb.CTimeSeries;
+import decodes.tsdb.CpCompDependsRecord;
 import decodes.tsdb.TimeSeriesIdentifier;
 import decodes.tsdb.TsdbException;
 import decodes.tsdb.VarFlags;
@@ -37,10 +38,12 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.response.ValidatableResponse;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import opendcs.dai.CompDependsDAI;
 import opendcs.dai.TimeSeriesDAI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.opendcs.fixtures.configurations.cwms.CwmsOracleConfiguration;
 import org.opendcs.odcsapi.beans.ApiAlgoParm;
 import org.opendcs.odcsapi.beans.ApiAlgorithm;
 import org.opendcs.odcsapi.beans.ApiCompParm;
@@ -764,6 +767,12 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 			JsonPath results = resultsEvent(events);
 			assertEquals(List.of(outputName(tsSite)), results.getList("tsIds.uniqueString"));
 			assertFalse(results.getList("data[0].values").isEmpty(), "The run returned no values");
+			// Stage and Precip are both 1, 2, 3, so the unused input3 must not add a second Stage.
+			// CWMS returns the values in its own storage units, so only the plain sum is checked here.
+			if (!CwmsOracleConfiguration.NAME.equals(getConfig().getName()))
+			{
+				assertEquals(List.of(2.0, 4.0, 6.0), results.getList("data[0].values.value", Double.class));
+			}
 
 			// The second site was left out because it has no Precip for input2.
 			runComputation(computationId, stage2)
@@ -781,6 +790,49 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 			deleteTimeSeries(stage1);
 			deleteTimeSeries(precip1);
 			deleteTimeSeries(stage2);
+		}
+	}
+
+	@Test
+	void testRunCreatesOutputWhenSpareInputIsBlank() throws Exception
+	{
+		TimeSeriesIdentifier stage = storeHourly(tsSite, "Stage", "ft");
+		Long algorithmId = null;
+		Long computationId = null;
+		try
+		{
+			ApiAlgorithm algorithm = new ApiAlgorithm();
+			algorithm.setName("Spare Input ScalerAdder");
+			algorithm.setExecClass("decodes.tsdb.algo.ScalerAdder");
+			algorithm.setParms(List.of(algoParm("input1", "i"), algoParm("input2", "i"), algoParm("output", "o")));
+			algorithmId = post("algorithm", algorithm, Response.Status.CREATED).getLong("algorithmId");
+
+			ApiCompParm input = compParm("input1", "i", "Stage", "FAIL");
+			input.setSiteId(tsSite.getId().getValue());
+			ApiCompParm output = compParm("output", "o", "Stage", null);
+			output.setSiteId(tsSite.getId().getValue());
+			ApiComputation computation = new ApiComputation();
+			computation.setName("Spare Input Computation");
+			computation.setAlgorithmId(algorithmId);
+			computation.setAlgorithmName(algorithm.getName());
+			computation.setParmList(new ArrayList<>(List.of(
+					input, compParm("input2", "i", null, "ignore"), output)));
+			computationId = post("computation", computation, Response.Status.CREATED).getLong("computationId");
+			addDependency(stage, computationId);
+
+			String events = runComputation(computationId, stage)
+				.statusCode(is(Response.Status.OK.getStatusCode()))
+				.extract().asString();
+
+			assertTrue(events.contains("resolved from dependency"), events);
+			assertFalse(resultsEvent(events).getList("data[0].values").isEmpty(), events);
+		}
+		finally
+		{
+			delete("computation", "computationid", computationId);
+			delete("algorithm", "algorithmid", algorithmId);
+			deleteTimeSeriesIfExists(outputName(tsSite));
+			deleteTimeSeries(stage);
 		}
 	}
 
@@ -882,6 +934,23 @@ final class TimeSeriesResourcesIT extends BaseApiIT
 			ts.addSample(tv);
 		}
 		return storeTimeSeries(ts);
+	}
+
+	/** Stands in for the background app that records which time series trigger a computation. */
+	private void addDependency(TimeSeriesIdentifier trigger, Long computationId) throws Exception
+	{
+		try (CompDependsDAI dai = getTsdb().makeCompDependsDAO())
+		{
+			DbKey computationKey = DbKey.createDbKey(computationId);
+			if (dai.getTriggersFor(computationKey).isEmpty())
+			{
+				dai.addRecords(List.of(new CpCompDependsRecord(trigger.getKey(), computationKey)));
+			}
+		}
+		catch (Throwable ex)
+		{
+			throw new DatabaseException("Error adding computation dependency", ex);
+		}
 	}
 
 	private static String outputName(Site site)

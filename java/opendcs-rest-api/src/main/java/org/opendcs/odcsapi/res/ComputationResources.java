@@ -596,7 +596,8 @@ public final class ComputationResources extends OpenDcsResource
 			{
 				DbComputation concrete = DbCompResolver.makeConcrete(getLegacyTimeseriesDB(), tsDai,
 						trigger, comp, true);
-				if (unresolvedInputRoles(concrete).isEmpty())
+				if (unresolvedInputRoles(concrete).stream()
+						.allMatch(role -> concrete.isSpareInput(concrete.getParm(role))))
 				{
 					diagnostics.add(String.format(
 							"Input parm(s) %s had no time series bound; resolved from dependency '%s'.",

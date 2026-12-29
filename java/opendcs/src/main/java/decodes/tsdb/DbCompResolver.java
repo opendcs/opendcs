@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedList;
+import java.util.List;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
@@ -223,6 +224,10 @@ public class DbCompResolver
 	 * input, and if unspecified in the DB, sets the interval and tabsel
 	 * to be the same as the input.
 	 *
+	 * <p>A blank input takes the triggering time series as it is. The exception is an optional one
+	 * (its MISSING property is "ignore") when another input already holds the trigger: that is an
+	 * input the computation doesn't use, and it stays unassigned.
+	 *
 	 * @param theDb the time series database.
 	 * @param tsid The triggering time series identifier
 	 * @param incomp the group-based computation
@@ -244,32 +249,61 @@ public class DbCompResolver
 		comp.setId(incomp.getId());
 		log.trace("makeConcrete of computation {} for key={}, '{}', compId={}",
 				  comp.getName(), tsid.getKey(), tsid.getUniqueString(), comp.getId());
-		String parmName = "";
+		comp.setUnPrepared(); // will delete the executive
+
+		List<DbCompParm> spares = new ArrayList<>();
+		boolean triggerAssigned = false;
+		for(Iterator<DbCompParm> parmit = comp.getParms(); parmit.hasNext(); )
+		{
+			DbCompParm dcp = parmit.next();
+			if (comp.isSpareInput(dcp))
+			{
+				spares.add(dcp);
+				continue;
+			}
+			TimeSeriesIdentifier parmTsid = resolveParm(theDb, tsDai, tsid, comp, dcp, createOutput);
+			if (dcp.isInput() && parmTsid != null && parmTsid.getKey().equals(tsid.getKey()))
+			{
+				triggerAssigned = true;
+			}
+		}
+		if (!triggerAssigned)
+		{
+			for(DbCompParm dcp : spares)
+			{
+				resolveParm(theDb, tsDai, tsid, comp, dcp, createOutput);
+			}
+		}
+		return comp;
+	}
+
+	/**
+	 * Resolves one parm of a group computation from the triggering time series, and fills it in.
+	 * @return the time series for the parm, or null if there is none and the parm can do without.
+	 */
+	private static TimeSeriesIdentifier resolveParm(TimeSeriesDb theDb, TimeSeriesDAI tsDai,
+		TimeSeriesIdentifier tsid, DbComputation comp, DbCompParm dcp, boolean createOutput)
+		throws NoSuchObjectException, DbIoException
+	{
+		String parmName = dcp.getRoleName();
 		try
 		{
-			comp.setUnPrepared(); // will delete the executive
-
-			for(Iterator<DbCompParm> parmit = comp.getParms(); parmit.hasNext(); )
+			String nm = comp.getProperty(parmName + "_tsname");
+			String missing = comp.getProperty(parmName + "_MISSING");
+			TimeSeriesIdentifier parmTsid =
+				theDb.transformTsidByCompParm(tsDai, tsid, dcp,
+					createOutput && dcp.isOutput(),    // Yes create TS if this is an output
+					true,                              // Yes update the DbCompParm object
+					nm);
+			// Note in the GUI, createOutput==false. Thus if we fail to
+			// transform an output, just leave it undefined.
+			if (parmTsid == null && createOutput && !"ignore".equalsIgnoreCase(missing))
 			{
-				DbCompParm dcp = parmit.next();
-				parmName = dcp.getRoleName();
-				String nm = comp.getProperty(dcp.getRoleName() + "_tsname");
-				String missing = comp.getProperty(parmName + "_MISSING");
-				TimeSeriesIdentifier parmTsid =
-					theDb.transformTsidByCompParm(tsDai, tsid, dcp,
-						createOutput && dcp.isOutput(),    // Yes create TS if this is an output
-						true,                              // Yes update the DbCompParm object
-						nm);
-				// Note in the GUI, createOutput==false. Thus if we fail to
-				// transform an output, just leave it undefined.
-				if (parmTsid == null && createOutput && !"ignore".equalsIgnoreCase(missing))
-				{
-					throw new NoSuchObjectException("Cannot resolve parm " + parmName);
-				}
-
-				dcp.setUnitsAbbr(unitsFor(theDb, dcp, parmTsid));
+				throw new NoSuchObjectException("Cannot resolve parm " + parmName);
 			}
-			return comp;
+
+			dcp.setUnitsAbbr(unitsFor(theDb, dcp, parmTsid));
+			return parmTsid;
 		}
 		catch(NoSuchObjectException | BadTimeSeriesException ex)
 		{
