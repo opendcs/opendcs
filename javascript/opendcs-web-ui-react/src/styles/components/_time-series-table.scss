@@ -1,10 +1,10 @@
 // =============================================================================
-// Run Computations results table
+// Time series table
 // =============================================================================
-// Inputs and outputs share one row per time slice. With several series the
+// One column per series and one row per time slice. With several series the
 // table scrolls sideways, so the time column stays pinned on the left.
 
-.run-results {
+.time-series-table {
   max-height: 18rem;
   overflow: auto;
 
@@ -26,7 +26,7 @@
     border-top-width: var(--bs-border-width);
   }
 
-  .run-results-time {
+  .time-series-table-time {
     position: sticky;
     // One pixel past the edge: at fractional zoom the pinned cell and the
     // scroll clip can round apart, and a 1px strip of the values scrolling
@@ -37,13 +37,7 @@
   }
 
   // Table cells are transparent here, so the pinned column needs its own fill.
-  tbody .run-results-time {
+  tbody .time-series-table-time {
     background-color: var(--bs-body-bg);
-  }
-
-  // Divider between the inputs and the outputs computed from them: this edge
-  // plus the last input's right edge.
-  .run-results-first-output {
-    border-left-width: var(--bs-border-width);
   }
 }

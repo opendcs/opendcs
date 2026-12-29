@@ -263,14 +263,12 @@ export const InputsShareRowsWithOutputs: Story = {
     const missing = inputOnly.nextElementSibling as HTMLElement;
     expect(within(missing).getAllByText("–")).toHaveLength(2);
 
-    // Inputs come first, then outputs, each under its own heading.
+    // Inputs come first, then outputs, and each column says which it is.
     const timeLabel = i18n.t("translation:date_time");
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       timeLabel,
-      i18n.t("computations:run.inputs"),
-      i18n.t("computations:run.outputs"),
-      "TESTSITE.Stage.Inst.1Hour.0.raw (m)",
-      "TESTSITE.Flow.Inst.1Hour.0.rev (cms)",
+      `${i18n.t("computations:run.input_series", { name: "TESTSITE.Stage.Inst.1Hour.0.raw" })} (m)`,
+      `${i18n.t("computations:run.output_series", { name: "TESTSITE.Flow.Inst.1Hour.0.rev" })} (cms)`,
     ]);
 
     // The time column is pinned to the left, in the header and in every row.
