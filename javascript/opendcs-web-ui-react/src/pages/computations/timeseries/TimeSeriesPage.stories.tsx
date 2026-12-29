@@ -150,14 +150,15 @@ export const CustomWindow: Story = {
     <TimeSeriesViewer
       identifiers={[almoFlow, almoElev, bendFlow]}
       initialDateRange={{
-        start: new Date("2026-06-01Z"),
-        end: new Date("2026-06-08Z"),
+        start: new Date("2026-06-01T00:00:37Z"),
+        end: new Date("2026-06-08T00:00:54Z"),
       }}
     />
   ),
   play: async ({ canvas, userEvent, parameters }) => {
     const { i18n } = parameters;
     await canvas.findByText("2026-06-01 00:00:00");
+    await canvas.findByText("2026-06-08 00:00:00");
     await expect(await canvas.findAllByRole("img")).toHaveLength(2);
     const start = canvas.getByLabelText(i18n.t("timeseries:start"));
     const apply = canvas.getByRole("button", { name: i18n.t("timeseries:apply") });

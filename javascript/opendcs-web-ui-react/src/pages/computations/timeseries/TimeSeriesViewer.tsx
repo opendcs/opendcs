@@ -30,15 +30,15 @@ export function TimeSeriesViewer({
 }: TimeSeriesViewerProps) {
   const [t] = useTranslation("timeseries");
   const [{ start, end }, setRange] = useState(() => {
-    const end = initialDateRange?.end ?? new Date();
-    return {
-      start: initialDateRange?.start ?? new Date(end.getTime() - 7 * 86400000),
-      end,
-    };
+    const end = new Date(initialDateRange?.end ?? Date.now());
+    const start = new Date(initialDateRange?.start ?? end.getTime() - 7 * 86400000);
+    start.setUTCSeconds(0, 0);
+    end.setUTCSeconds(0, 0);
+    return { start, end };
   });
   const [draft, setDraft] = useState(() => ({
-    start: dateToInputValue(start, "seconds"),
-    end: dateToInputValue(end, "seconds"),
+    start: dateToInputValue(start),
+    end: dateToInputValue(end),
   }));
   const from = inputValueToDate(draft.start);
   const to = inputValueToDate(draft.end);
@@ -58,7 +58,6 @@ export function TimeSeriesViewer({
             <input
               className="form-control"
               type="datetime-local"
-              step="1"
               required
               value={draft[field]}
               onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
