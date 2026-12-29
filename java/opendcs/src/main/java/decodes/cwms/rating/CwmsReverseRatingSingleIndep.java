@@ -134,24 +134,14 @@ public class CwmsReverseRatingSingleIndep extends decodes.tsdb.algo.AW_Algorithm
             // method assumes that data are already in correct units.
             // This is the reverse rating, so the units are position swapped.
             String punits[] = ratingSet.getDataUnits();
-            if (punits.length > 1 && punits[1] != null
-             && indepParmRef.timeSeries.getUnitsAbbr() != null
-             && !indepParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[0]))
+            if (punits != null && punits.length >= 2)
             {
-                log.debug(" Converting indep units for time series {} from {} to {}",
-                          indepParmRef.timeSeries.getTimeSeriesIdentifier().getUniqueString(),
-                          indepParmRef.timeSeries.getUnitsAbbr(),
-                          punits[1]);
-                TSUtil.convertUnits(indepParmRef.timeSeries, punits[1]);
-            }
-            // Likewise for the dependent param:
-            if (punits.length > 1 && punits[0] != null
-             && depParmRef.timeSeries.getUnitsAbbr() != null
-             && !depParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[0]))
-            {
-                log.debug("depTSID={}", depParmRef.timeSeries.getTimeSeriesIdentifier());
-                log.debug("Converting dep units from {} to {}", depParmRef.timeSeries.getUnitsAbbr(), punits[0]);
-                TSUtil.convertUnits(depParmRef.timeSeries, punits[0]);
+                String inputUnits = punits[1];
+                String outputUnits = punits[0];
+
+                TSUtil.convertUnitsIfPresent(indepParmRef.timeSeries, inputUnits, indepParmRef.role);
+                // Likewise for the dependent param:
+                TSUtil.convertUnitsIfPresent(depParmRef.timeSeries, outputUnits, depParmRef.role);
             }
         }
         catch (RatingException ex)
