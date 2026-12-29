@@ -653,6 +653,18 @@ public class DbComputation implements CompMetaData, CachableHasProperties
 	}
 
 	/**
+	 * @return true if the parm is an input this computation may leave unused: nothing is set on it,
+	 * and its MISSING property is "ignore".
+	 */
+	public boolean isSpareInput(DbCompParm parm)
+	{
+		return parm.isInput()
+			&& parm.isBlank()
+			&& parm.getDeltaT() == 0
+			&& getMissingAction(parm.getRoleName()) == MissingAction.IGNORE;
+	}
+
+	/**
 	 * Return the units abbreviation for the specified parameter, or
 	 * null if none is defined.
 	 * This is stored in the parmname_EU property.

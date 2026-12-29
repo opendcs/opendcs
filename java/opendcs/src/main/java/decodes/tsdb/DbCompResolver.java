@@ -251,15 +251,14 @@ public class DbCompResolver
 				  comp.getName(), tsid.getKey(), tsid.getUniqueString(), comp.getId());
 		comp.setUnPrepared(); // will delete the executive
 
-		List<DbCompParm> maybeUnused = new ArrayList<>();
+		List<DbCompParm> spares = new ArrayList<>();
 		boolean triggerAssigned = false;
 		for(Iterator<DbCompParm> parmit = comp.getParms(); parmit.hasNext(); )
 		{
 			DbCompParm dcp = parmit.next();
-			if (dcp.isInput() && dcp.isBlank()
-			 && comp.getMissingAction(dcp.getRoleName()) == MissingAction.IGNORE)
+			if (comp.isSpareInput(dcp))
 			{
-				maybeUnused.add(dcp);
+				spares.add(dcp);
 				continue;
 			}
 			TimeSeriesIdentifier parmTsid = resolveParm(theDb, tsDai, tsid, comp, dcp, createOutput);
@@ -270,7 +269,7 @@ public class DbCompResolver
 		}
 		if (!triggerAssigned)
 		{
-			for(DbCompParm dcp : maybeUnused)
+			for(DbCompParm dcp : spares)
 			{
 				resolveParm(theDb, tsDai, tsid, comp, dcp, createOutput);
 			}
