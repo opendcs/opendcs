@@ -94,8 +94,12 @@ public class ComputationApp extends TsdbAppTemplate
 	private int checkTimedCompsSec = 600;
 	private SimpleDateFormat debugSdf = new SimpleDateFormat("yyyy/MM/dd-HH:mm:ss");
 
-	private long compRunWaitTime = 30000L; // wait 30 seconds between runs by default. Drastically reduces system load
-										   // especially with multiple instances pointing to a single database.
+	// wait 30 seconds between runs by default. Drastically reduces system load
+	// especially with multiple instances pointing to a single database.
+	static final long DEFAULT_RUN_WAIT_TIME = 30000L;
+	/** A shorter wait would keep the process and database busy when there is nothing to do. */
+	static final long MIN_RUN_WAIT_TIME = 100L;
+	private long compRunWaitTime = DEFAULT_RUN_WAIT_TIME;
 
 	private static ComputationApp _instance = null;
 	public static ComputationApp instance() { return _instance; }
@@ -135,8 +139,8 @@ public class ComputationApp extends TsdbAppTemplate
 			+ "(-1 to disable resend)"),
 		new PropertySpec("notifyMaxAgeDays", PropertySpec.INT, "(default=30) "
 			+ "Do not send email notifications for data older than this."),
-		new PropertySpec("compRunWaitTime", PropertySpec.INT,"(default=1000"
-			+ "Amount of time (in milliseconds) when Idle to wait before checking for new data"
+		new PropertySpec("compRunWaitTime", PropertySpec.INT, "(default=30000, minimum=100) "
+			+ "Amount of time (in milliseconds) when idle to wait before checking for new data."
 		)
 
 
@@ -453,6 +457,26 @@ public class ComputationApp extends TsdbAppTemplate
 		/* few apps will actually ever need everything. */
 	}
 
+	/** @return the wait in milliseconds, or the default if the property is missing or not valid. */
+	static long parseRunWaitTime(String value)
+	{
+		if (value == null || value.trim().isEmpty())
+			return DEFAULT_RUN_WAIT_TIME;
+		try
+		{
+			long waitTime = Long.parseLong(value.trim());
+			if (waitTime >= MIN_RUN_WAIT_TIME)
+				return waitTime;
+		}
+		catch(NumberFormatException ex)
+		{
+			// Reported below.
+		}
+		log.warn("Bad compRunWaitTime property '{}' -- should be integer number of milliseconds, at least {} "
+				+ "-- will use default of {}.", value, MIN_RUN_WAIT_TIME, DEFAULT_RUN_WAIT_TIME);
+		return DEFAULT_RUN_WAIT_TIME;
+	}
+
 	/**
 	 * Called at the start of the runApp() method, which is called by the base
 	 * class after connecting to the database.
@@ -528,6 +552,9 @@ public class ComputationApp extends TsdbAppTemplate
 					checkTimedCompsSec = 600;
 				}
 			}
+
+			compRunWaitTime = parseRunWaitTime(appInfo.getProperty("compRunWaitTime"));
+			log.info("Will wait {} ms between checks for new data when idle.", compRunWaitTime);
 
 			if (!theDb.isCwms())
 			{
