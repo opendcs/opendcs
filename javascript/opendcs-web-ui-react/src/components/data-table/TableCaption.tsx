@@ -12,6 +12,7 @@ export interface CaptionButton {
   icon?: string;
   /** Bootstrap button variant (without the `btn-` prefix). Defaults to `"secondary"`. */
   variant?: string;
+  disabled?: boolean;
   onClick: () => void;
 }
 
@@ -44,6 +45,7 @@ export function TableCaption({
                 className={`btn btn-sm btn-${b.variant ?? "secondary"} dt-caption__button`}
                 data-caption-action={b.key}
                 aria-label={b.ariaLabel}
+                disabled={b.disabled}
                 onClick={b.onClick}
               >
                 {b.icon && <i className={`bi ${b.icon}`} aria-hidden="true" />}
