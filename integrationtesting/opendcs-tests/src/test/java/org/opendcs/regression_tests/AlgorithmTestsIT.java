@@ -35,7 +35,6 @@ import decodes.tsdb.DbCompResolver;
 import decodes.tsdb.DbComputation;
 import decodes.tsdb.DbIoException;
 import decodes.tsdb.DuplicateTimeSeriesException;
-import decodes.tsdb.ImportComp;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TimeSeriesIdentifier;
 import decodes.tsdb.TsImporter;
@@ -283,8 +282,8 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
         final var testName = "Initalize Data";
         return DynamicTest.dynamicTest(testName, () -> {
 
-            File compFile = null;
-            for (File comp_data : ctx.test.listFiles())
+            File[] testFiles = ctx.test.listFiles();
+            for (File comp_data : testFiles)
             {
                 String name = comp_data.getName();
                 if (name.contains(".config"))
@@ -298,10 +297,6 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
                     log.info("Found SQL file: " + comp_data.getAbsolutePath());
 					ctx.helper.executeSqlFile(db, comp_data);
                 }
-                else if (name.contains("Comp.xml"))
-                {
-                    compFile = comp_data;
-                }
             }
 
             // Load the time series before importing the computation. ImportComp resolves each
@@ -314,14 +309,7 @@ public class AlgorithmTestsIT extends BaseApiIT // we also want to run these thr
             ctx.helper.loadRatingimport(buildFilePath(ctx.test.getAbsolutePath(),"rating"));
             ctx.helper.loadScreenings(buildFilePath(ctx.test.getAbsolutePath(), "screenings"));
 
-            if (compFile != null)
-            {
-                log.info("Comps: " + compFile.getAbsolutePath());
-                String compstr = compFile.getAbsolutePath();
-                List<String> compxml =  Arrays.asList(compstr);
-                ImportComp ic = new ImportComp(tsDb, true, false, compxml);
-                ic.runApp();
-            }
+            ctx.helper.importComputations(testFiles);
 
             ctx.comp = ((ThrowingSupplier<DbComputation,Exception>)() ->
             {
