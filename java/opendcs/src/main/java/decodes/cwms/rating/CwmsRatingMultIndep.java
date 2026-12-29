@@ -248,34 +248,22 @@ public class CwmsRatingMultIndep extends decodes.tsdb.algo.AW_AlgorithmBase
 			// for the rating are and convert before calling the Java rating. The Java rating
 			// method assumes that data are already in correct units.
 			String punits[] = ratingSet.getDataUnits();
-			for(int pidx = 0; punits != null && pidx < numIndeps && pidx < punits.length-1; pidx++)
-			{
-				if (punits[pidx] == null)
-					continue;
+            boolean hasRatingUnits = punits != null && punits.length > 1;
+            for (int pidx = 0; hasRatingUnits && pidx < numIndeps && pidx < punits.length - 1; pidx++)
+            {
 				String pname = indepRole(pidx);
 				ParmRef indepParmRef = getParmRef(pname);
-				if (indepParmRef == null || indepParmRef.timeSeries == null 
-				 || indepParmRef.timeSeries.getUnitsAbbr() == null)
-					continue;
+                if (indepParmRef != null)
+                {
+                    TSUtil.convertUnitsIfPresent(indepParmRef.timeSeries, punits[pidx], pname);
+                }
+            }
 
-				if (!indepParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[pidx]))
-				{
-					log.debug("Converting {} units for time series {} from {} to {}",
-							  pname, indepParmRef.timeSeries.getTimeSeriesIdentifier().getUniqueString(),
-							  indepParmRef.timeSeries.getUnitsAbbr(), punits[pidx]);
-					TSUtil.convertUnits(indepParmRef.timeSeries, punits[pidx]);
-				}
-			}
-			
-			// Likewise for the dependent param:
-			if (punits != null && punits.length > 1 && punits[punits.length-1] != null
-			 && depParmRef.timeSeries.getUnitsAbbr() != null
-			 && !depParmRef.timeSeries.getUnitsAbbr().equalsIgnoreCase(punits[punits.length-1]))
-			{
-				log.debug("Converting dep units from {} to {}.",
-						  depParmRef.timeSeries.getUnitsAbbr(), punits[punits.length-1]);
-				TSUtil.convertUnits(depParmRef.timeSeries, punits[punits.length-1]);
-			}
+            // Likewise for the dependent param:
+            if (hasRatingUnits)
+            {
+                TSUtil.convertUnitsIfPresent(depParmRef.timeSeries, punits[punits.length - 1], depParmRef.role);
+            }
 
 		}
 		catch (RatingException ex)
