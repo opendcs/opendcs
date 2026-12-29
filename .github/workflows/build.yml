@@ -192,12 +192,15 @@ jobs:
           report_paths: '**/TEST-*.xml'
           detailed_summary: true
   tests:
-    # Cross-platform smoke tests on macOS/Windows. The ubuntu equivalents run in `build`
+    # Cross-platform smoke tests on Windows. The ubuntu equivalents run in `build`
     # so we don't compile twice on the same OS.
+    # macos build dropped intentionally. Runs keep not getting assigned and failing.
+    # environment is similar enough to linux that for now we're choosing
+    # not to worry as much.
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-latest, windows-latest]
+        platform: [windows-latest]
         jdk: [21]
     runs-on: ${{matrix.platform}}
     steps:
