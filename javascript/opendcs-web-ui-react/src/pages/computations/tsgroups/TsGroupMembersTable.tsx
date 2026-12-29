@@ -7,7 +7,7 @@ import {
   type HeaderButton,
   type RowAction,
 } from "../../../components/data-table";
-import { tsIdColumns } from "./tsIdColumns";
+import { tsIdColumns } from "../timeseries/tsIdColumns";
 import { TsGroupMembersAddModal } from "./TsGroupMembersAddModal";
 
 export interface TsGroupMembersTableProperties {
@@ -33,7 +33,7 @@ export const TsGroupMembersTable: React.FC<TsGroupMembersTableProperties> = ({
   onAdd,
   onRemove,
 }) => {
-  const [t] = useTranslation(["tsgroups", "translation"]);
+  const [t] = useTranslation(["tsgroups", "timeseries", "translation"]);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const columns = useMemo<ColumnDef<ApiTimeSeriesIdentifier>[]>(

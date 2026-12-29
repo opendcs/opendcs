@@ -1,0 +1,14 @@
+{
+  "header": {
+    "Key": "Schlüssel",
+    "TimeSeries": "Zeitreihe",
+    "Location": "Ort",
+    "Param": "Parameter",
+    "ParamType": "Parametertyp",
+    "Interval": "Intervall",
+    "Duration": "Dauer",
+    "Version": "Version",
+    "Description": "Beschreibung"
+  },
+  "select": "Zeitreihe {{name}} auswählen"
+}

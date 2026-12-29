@@ -5,7 +5,7 @@ import {
   MultiSelectorModal,
   type ChooserColumnDef,
 } from "../../../components/data-table";
-import { tsIdColumns } from "./tsIdColumns";
+import { tsIdColumns } from "../timeseries/tsIdColumns";
 
 export interface TsGroupMembersAddModalProps {
   show: boolean;
@@ -29,7 +29,7 @@ export const TsGroupMembersAddModal: React.FC<TsGroupMembersAddModalProps> = ({
   excludeKeys,
   onAdd,
 }) => {
-  const [t] = useTranslation(["tsgroups", "translation"]);
+  const [t] = useTranslation(["tsgroups", "timeseries", "translation"]);
 
   const columns = useMemo<ChooserColumnDef<ApiTimeSeriesIdentifier>[]>(
     () => tsIdColumns(t),
@@ -51,7 +51,7 @@ export const TsGroupMembersAddModal: React.FC<TsGroupMembersAddModalProps> = ({
       excludeIds={excludeKeys}
       selectAllAriaLabel={t("tsgroups:members.select_all")}
       rowSelectAriaLabel={(ts) =>
-        t("tsgroups:members.select", { name: ts.uniqueString ?? ts.key })
+        t("timeseries:select", { name: ts.uniqueString ?? ts.key })
       }
     />
   );
