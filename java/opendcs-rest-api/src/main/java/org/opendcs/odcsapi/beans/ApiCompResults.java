@@ -21,6 +21,10 @@ public final class ApiCompResults
 			+ "is the only place the results of the run exist.")
 	private List<ApiTimeSeriesData> data = new ArrayList<>();
 
+	@Schema(description = "The input values the computation read for the same window, so each "
+			+ "computed value can be compared with the inputs at that time.")
+	private List<ApiTimeSeriesData> inputs = new ArrayList<>();
+
 	public List<ApiTimeSeriesIdentifier> getTsIds()
 	{
 		return tsIds;
@@ -59,5 +63,15 @@ public final class ApiCompResults
 	public void setData(List<ApiTimeSeriesData> data)
 	{
 		this.data = data;
+	}
+
+	public List<ApiTimeSeriesData> getInputs()
+	{
+		return inputs;
+	}
+
+	public void setInputs(List<ApiTimeSeriesData> inputs)
+	{
+		this.inputs = inputs;
 	}
 }

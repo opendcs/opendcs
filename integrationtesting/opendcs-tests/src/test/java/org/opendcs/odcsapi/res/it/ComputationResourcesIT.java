@@ -879,6 +879,8 @@ final class ComputationResourcesIT extends BaseApiIT
 						{
 							assertFalse(jsonPath.getList("data").isEmpty(),
 									"A successful run must return its computed values inline");
+							assertFalse(jsonPath.getList("inputs").isEmpty(),
+									"A successful run must return the inputs it read, to compare with the outputs");
 							List<Number> keys = jsonPath.getList("tsIds.key");
 							keys.forEach(key -> assertTrue(key != null && key.longValue() > 0,
 									"Result tsId has no database key: " + key));
@@ -1006,6 +1008,8 @@ final class ComputationResourcesIT extends BaseApiIT
 						{
 							assertFalse(jsonPath.getList("data").isEmpty(),
 									"A successful run must return its computed values inline");
+							assertFalse(jsonPath.getList("inputs").isEmpty(),
+									"A successful run must return the inputs it read, to compare with the outputs");
 							List<Number> keys = jsonPath.getList("tsIds.key");
 							keys.forEach(key -> assertTrue(key != null && key.longValue() > 0,
 									"Result tsId has no database key: " + key));

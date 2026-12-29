@@ -97,6 +97,8 @@
     "log_dock": "Dock trace",
     "log_detached": "The computation trace is open in its own window.",
     "results_title": "Results",
+    "input_series": "Input: {{name}}",
+    "output_series": "Output: {{name}}",
     "no_outputs": "No output time series were identified.",
     "unknown_ts": "(unknown)",
     "no_data": "No values written in this time window.",

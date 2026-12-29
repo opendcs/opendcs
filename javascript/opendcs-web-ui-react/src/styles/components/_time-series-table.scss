@@ -1,0 +1,43 @@
+// =============================================================================
+// Time series table
+// =============================================================================
+// One column per series and one row per time slice. With several series the
+// table scrolls sideways, so the time column stays pinned on the left.
+
+.time-series-table {
+  max-height: 18rem;
+  overflow: auto;
+
+  // Collapsed borders are painted by the table where the cells started, so a
+  // pinned header or time cell would leave a 1px gap that shows the values
+  // scrolling under it. Separate borders move with their cell: each cell draws
+  // its right and bottom edge, and the outer cells close the frame.
+  > .table {
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  th,
+  td {
+    border-width: 0 var(--bs-border-width) var(--bs-border-width) 0;
+  }
+
+  thead tr:first-child > th {
+    border-top-width: var(--bs-border-width);
+  }
+
+  .time-series-table-time {
+    position: sticky;
+    // One pixel past the edge: at fractional zoom the pinned cell and the
+    // scroll clip can round apart, and a 1px strip of the values scrolling
+    // underneath shows to its left.
+    left: -1px;
+    z-index: 1;
+    border-left-width: var(--bs-border-width);
+  }
+
+  // Table cells are transparent here, so the pinned column needs its own fill.
+  tbody .time-series-table-time {
+    background-color: var(--bs-body-bg);
+  }
+}

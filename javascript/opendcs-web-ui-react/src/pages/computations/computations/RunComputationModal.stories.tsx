@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { http, HttpResponse } from "msw";
-import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import { RunComputationModal } from "./RunComputationModal";
 
 /** A minimal but realistic SSE transcript from /runcomputation. */
@@ -177,6 +177,105 @@ export const RendersValuesFromResultsPayload: Story = {
     expect(
       screen.getByText(/TESTSITE\.Flow\.Inst\.1Hour\.0\.rev \(cms\)/),
     ).toBeInTheDocument();
+  },
+};
+
+export const InputsShareRowsWithOutputs: Story = {
+  parameters: {
+    msw: {
+      handlers: {
+        runComputation: http.get(
+          "/odcsapi/runcomputation",
+          () =>
+            new HttpResponse(
+              [
+                "event: Results",
+                `data: ${JSON.stringify({
+                  tsIds: [
+                    { uniqueString: "TESTSITE.Flow.Inst.1Hour.0.rev", key: 1234 },
+                  ],
+                  startTime: "2026-06-01T00:00:00Z",
+                  endTime: "2026-06-02T00:00:00Z",
+                  data: [
+                    {
+                      tsid: {
+                        uniqueString: "TESTSITE.Flow.Inst.1Hour.0.rev",
+                        key: 1234,
+                        storageUnits: "cms",
+                      },
+                      values: [
+                        { sampleTime: "2026-06-01T00:00:00Z", value: 11.5 },
+                        { sampleTime: "2026-06-01T01:00:00Z", value: 12.25 },
+                      ],
+                    },
+                  ],
+                  inputs: [
+                    {
+                      tsid: {
+                        uniqueString: "TESTSITE.Stage.Inst.1Hour.0.raw",
+                        key: 77,
+                        storageUnits: "ft",
+                      },
+                      // The run converted this input, so its values are not in storage units.
+                      units: "m",
+                      values: [
+                        { sampleTime: "2026-06-01T00:00:00Z", value: 101.5 },
+                        { sampleTime: "2026-06-01T01:00:00Z", value: 102.75 },
+                        // Nothing was computed for this slice.
+                        { sampleTime: "2026-06-01T02:00:00Z", value: 103.125 },
+                        // The input is missing here; the server sends that as null.
+                        { sampleTime: "2026-06-01T03:00:00Z", value: null },
+                      ],
+                    },
+                  ],
+                })}`,
+                "",
+              ].join("\n"),
+              { headers: { "Content-Type": "text/event-stream" } },
+            ),
+        ),
+      },
+    },
+  },
+  play: async ({ mount, parameters }) => {
+    await mount();
+    const { i18n } = parameters;
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: i18n.t("computations:run.run") }),
+    );
+
+    // Each output value sits in the same row as the input it was computed from.
+    const output = await screen.findByText("11.5", {}, { timeout: 5000 });
+    const row = output.closest("tr") as HTMLElement;
+    expect(within(row).getByText("101.5")).toBeInTheDocument();
+    expect(
+      within(screen.getByText("12.25").closest("tr") as HTMLElement).getByText(
+        "102.75",
+      ),
+    ).toBeInTheDocument();
+
+    // A time slice with only an input still gets a row, with the output left blank.
+    const inputOnly = screen.getByText("103.125").closest("tr") as HTMLElement;
+    expect(inputOnly.lastElementChild).toHaveTextContent("–");
+
+    // A missing input reads as a gap too, not as the word "null".
+    const missing = inputOnly.nextElementSibling as HTMLElement;
+    expect(within(missing).getAllByText("–")).toHaveLength(2);
+
+    // Inputs come first, then outputs, and each column says which it is.
+    const timeLabel = i18n.t("translation:date_time");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
+      timeLabel,
+      `${i18n.t("computations:run.input_series", { name: "TESTSITE.Stage.Inst.1Hour.0.raw" })} (m)`,
+      `${i18n.t("computations:run.output_series", { name: "TESTSITE.Flow.Inst.1Hour.0.rev" })} (cms)`,
+    ]);
+
+    // The time column is pinned to the left, in the header and in every row.
+    expect(
+      getComputedStyle(screen.getByRole("columnheader", { name: timeLabel })).position,
+    ).toBe("sticky");
+    expect(getComputedStyle(row.firstElementChild as Element).position).toBe("sticky");
   },
 };
 
