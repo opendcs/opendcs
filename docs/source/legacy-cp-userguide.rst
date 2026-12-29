@@ -1469,6 +1469,14 @@ For OpenDCS 6.4 RC08 a new Computation Daemon property was added:
    ALTER TABLE cp_comp_tasklist SHRINK SPACE CASCADE
    ALTER TABLE cp_comp_tasklist DISABLE ROW MOVEMENT
 
+Starting with OpenDCS 7.0.18, you can also set how often the Computation
+Daemon looks for new data:
+
+-  compRunWaitTime – number of milliseconds to wait before checking again
+   when there was no new data (default = 30000, minimum = 100). A shorter
+   time starts computations sooner, but increases the load on the
+   database. Restart the process after you change it.
+
 .. image:: ./media/legacy/cp-userguide/im-23-rledit-comp-process.png
    :alt: rledit comp process
    :width: 6.49514in
