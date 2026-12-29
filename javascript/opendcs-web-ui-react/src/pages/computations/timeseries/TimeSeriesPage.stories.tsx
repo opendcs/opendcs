@@ -130,7 +130,7 @@ export const Compare: Story = {
       });
     const checkbox = (name: string) =>
       canvas.findByRole("checkbox", {
-        name: i18n.t("tsgroups:members.select", { name }),
+        name: i18n.t("timeseries:select", { name }),
       });
     await expect(plot(0)).toBeDisabled();
     await userEvent.click(await checkbox(almoFlow.uniqueString));
@@ -215,7 +215,7 @@ export const SelectionAcrossPages: Story = {
     const { i18n } = parameters;
     const first = () =>
       canvas.findByRole("checkbox", {
-        name: i18n.t("tsgroups:members.select", { name: almoFlow.uniqueString }),
+        name: i18n.t("timeseries:select", { name: almoFlow.uniqueString }),
       });
     await userEvent.click(await first());
     await userEvent.click(canvas.getByText("2", { selector: "button" }));

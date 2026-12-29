@@ -5,7 +5,7 @@ import { useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AppDataTable } from "../../../components/data-table";
 import { useTimeSeriesRefsQuery } from "../../../queries/timeSeries";
-import { tsIdColumns } from "../tsgroups/tsIdColumns";
+import { TSID_COLUMN, tsIdColumns } from "./tsIdColumns";
 
 export const TimeSeriesPage = () => {
   const [params] = useSearchParams();
@@ -45,7 +45,7 @@ function TimeSeriesCatalog({
       });
   }, [selectedSeries]);
   const [, setParams] = useSearchParams();
-  const [t] = useTranslation(["timeseries", "tsgroups", "translation"]);
+  const [t] = useTranslation(["timeseries", "translation"]);
   const { data, isFetching, isError } = useTimeSeriesRefsQuery(false);
   const rows = useMemo(() => data?.filter((ts) => ts.uniqueString) ?? [], [data]);
   const columns = useMemo(
@@ -62,7 +62,8 @@ function TimeSeriesCatalog({
         .filter(({ data }) => data !== "key" && data !== "description")
         .map((column) => ({
           ...column,
-          searchable: column.data === "uniqueString",
+          searchable: column.data === TSID_COLUMN,
+          defaultSort: column.data === TSID_COLUMN ? ("asc" as const) : undefined,
         })),
     ],
     [t],
@@ -75,7 +76,7 @@ function TimeSeriesCatalog({
     input.value = row.uniqueString;
     input.setAttribute(
       "aria-label",
-      t("tsgroups:members.select", { name: row.uniqueString }),
+      t("timeseries:select", { name: row.uniqueString }),
     );
     input.checked = selectedSeriesRef.current.some(
       (ts) => ts.uniqueString === row.uniqueString,
@@ -138,7 +139,6 @@ function TimeSeriesCatalog({
           },
         ]}
         dataTableOptions={{
-          order: [[1, "asc"]],
           search: { smart: false },
           rowCallback: configureSelectionCheckbox,
         }}
