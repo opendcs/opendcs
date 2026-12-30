@@ -206,7 +206,7 @@ public final class ComputationExecution implements AutoCloseable
 					{
 						listener.onProgress(String.format("Computation '%s' failed.", comp.getName()), Level.WARN, ex);
 						numErrors.incrementAndGet();
-						for (Integer rn : comp.getTriggeringRecNums())
+						for (Long rn : comp.getTriggeringRecNums())
 						{
 							theData.getTasklistHandle().markComputationFailed(rn);
 						}
@@ -215,7 +215,7 @@ public final class ComputationExecution implements AutoCloseable
 					{
 						listener.onProgress(String.format("Unexpected error in computation %s", comp.getName()), Level.WARN, ex);
 						numErrors.incrementAndGet();
-						for(Integer rn : comp.getTriggeringRecNums())
+						for(Long rn : comp.getTriggeringRecNums())
 						{
 							theData.getTasklistHandle().markComputationFailed(rn);
 						}
@@ -351,7 +351,7 @@ public final class ComputationExecution implements AutoCloseable
 			{
 				listener.onProgress(String.format("Cannot initialize computation '%s'", comp.getName()), Level.WARN, ex);
 				numErrors.incrementAndGet();
-				for (Integer rn : comp.getTriggeringRecNums())
+				for (Long rn : comp.getTriggeringRecNums())
 				{
 					dataCollection.getTasklistHandle().markComputationFailed(rn);
 				}

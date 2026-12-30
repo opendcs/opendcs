@@ -34,7 +34,10 @@ public final class OpenDcsPrincipal implements Principal, Serializable
 {
 	public static final String USER_PRINCIPAL_SESSION_ATTRIBUTE = "opendcs-user-principal";
 	private static final long serialVersionUID = -2116796045388257540L;
-	@JsonIgnoreProperties({"roles"})
+
+	// IdentityProviders may not be fully initialized and thus information can't be retrieved.
+	// NOTE: that may need to change as better user profile information is created.
+	@JsonIgnoreProperties({"roles", "identityProviders"})
 	@JsonUnwrapped
 	@SuppressWarnings ("java:S1948") // User is serializable just doesn't get seen as such
 	private final User user;

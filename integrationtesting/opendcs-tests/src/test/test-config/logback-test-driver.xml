@@ -18,6 +18,7 @@
     </appender>
     <appender name="FILE" class="FileAppender">
         <file>${java.io.tmpdir}/tests.log</file>
+        <append>false</append>
         <encoder class="PatternLayoutEncoder">
             <pattern>%date{ISO8601} %level [%thread] %contextName %logger %mdc %marker %kvp %msg %ex %n</pattern>
         </encoder>

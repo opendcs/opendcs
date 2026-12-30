@@ -1260,7 +1260,7 @@ public class HdbTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 				((TimeSeriesDb)db).reclaimTasklistSpace(this);
 			}
 
-			ArrayList<Integer> badRecs = new ArrayList<Integer>();
+			ArrayList<Long> badRecs = new ArrayList<>();
 			for(TasklistRec rec : tasklistRecs)
 			{
 				// Find time series if already in data collection.

@@ -67,7 +67,6 @@ public final class OpenDcsSecurityContext implements SecurityContext
 					});
 	}
 
-
 	@Override
 	public boolean isSecure()
 	{

@@ -25,6 +25,8 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.core.api.logging.LogFactory;
+import org.flywaydb.core.api.logging.LogLevel;
 import org.jdbi.v3.core.Jdbi;
 import org.opendcs.spi.database.MigrationProvider;
 
@@ -59,7 +61,9 @@ public final class MigrationManager
                              .schemas(migrationProvider.schemas().toArray(new String[0]))
                              .createSchemas(migrationProvider.createSchemas())
                              .locations("db/"+implementation)
-                             .validateMigrationNaming(true);
+                             .validateMigrationNaming(false)
+                             ;
+        LogFactory.setLogLevel(LogLevel.DEBUG);
     }
 
     /**

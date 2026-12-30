@@ -15,12 +15,16 @@
 */
 package decodes.tsdb;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.NavigableMap;
 import java.util.Date;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentSkipListMap;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
@@ -67,10 +71,13 @@ public class CTimeSeries
     private DbKey computationId;
 
     /** The vector of variables. */
-    private ArrayList<TimedVariable> vars;
+    // TODO: change to NavigableMap<Instant,TimedVariable>
+    // The loop for findWithin takes excessive amounts
+    // of time with large data especially in loops
+    private NavigableMap<Instant,TimedVariable> vars = new ConcurrentSkipListMap<>();
 
     /** For tracking tasklist records of computations. */
-    private ArrayList<Integer> taskListRecNums; // Note these ARE integers, not DbKey.
+    private ArrayList<Long> taskListRecNums; // Note these ARE integers, not DbKey. <- we're doing Longs now
 
     /** timeseries  name .used for customised timeseries name in tables and plots **/
     private String briefDescription;
@@ -115,10 +122,9 @@ public class CTimeSeries
         this.modelId = Constants.undefinedIntKey;
         this.computationId = Constants.undefinedId;
         this.displayName = null;
-        vars = new ArrayList<TimedVariable>();
         unitsAbbr = "unknown";
         dependentCompIds = null;
-        taskListRecNums = new ArrayList<Integer>();
+        taskListRecNums = new ArrayList<>();
     }
 
     public CTimeSeries(TimeSeriesIdentifier tsId)
@@ -130,11 +136,10 @@ public class CTimeSeries
         this.modelId = Constants.undefinedIntKey;
         this.computationId = Constants.undefinedId;
         this.displayName = null;
-        vars = new ArrayList<TimedVariable>();
         unitsAbbr = "unknown";
         this.displayName = tsId.getDisplayName();
         dependentCompIds = null;
-        taskListRecNums = new ArrayList<Integer>();
+        taskListRecNums = new ArrayList<>();
         setTimeSeriesIdentifier(tsId);
     }
 
@@ -258,43 +263,44 @@ public class CTimeSeries
      * Return sample at the specified index or null if none.
      * @param idx the index
      * @return sample at the specified index or null if none.
+     * @deprecated Class is moving to naturally sorted data structure, 
+     *  indexed retrieval no longer makes sense.
      */
+    @Deprecated (forRemoval = true)
     public synchronized TimedVariable sampleAt( int idx )
     {
-        if (idx >= 0 && idx < vars.size())
-            return vars.get(idx);
-        return null;
+        var list = new ArrayList<>(vars.keySet());
+        if (idx >= list.size())
+        {
+            return null;
+        }
+        var instant = list.get(idx);
+        return instant != null ? vars.get(instant) : null;
+    }
+
+    /**
+     * Return sample at the specified instant, or null.
+     * @param instant The desired instant
+     * @return
+     */
+    public TimedVariable sampleAt(Instant instant)
+    {
+        return vars.get(instant);
     }
 
     /**
      * Add a sample to the time series.
-     * Values are kept in ascending order, so this method finds the appropriate
-     * spot for insertion.
+     * Values are kept in a NavigableMap.
+     *
      * If this sample has the exact same time stamp as a value already in the
      * series, then the old value is replaced.
-     * <p>
-     * Warning: This method assumes that the time series is sorted. If you
-     * have changed time-tags of elements in the list, call sort() before
-     * adding new samples.
+     *
      * @param tv the timed variable to insert.
      */
-    public synchronized void addSample( TimedVariable tv )
+    public synchronized void addSample(TimedVariable tv)
     {
-        int sz = vars.size();
-        int idx = 0;
-        if (sz > 0)
-        {
-            idx = Collections.binarySearch(vars, tv, tvComparator);
-
-            // If same time stamp, replace old value.
-            if (idx >= 0)
-            {
-                vars.set(idx, tv);
-                return;
-            }
-            idx = (-idx) - 1;
-        }
-        vars.add(idx, tv);
+        var instant = tv.getTime().toInstant();
+        vars.put(instant, tv);
     }
 
     /**
@@ -305,28 +311,33 @@ public class CTimeSeries
      */
     public TimedVariable findWithin(long sec, int fudge)
     {
-//Logger.instance().info("findWithin(" + sec + ", " + fudge + ")"
-//+ "date value = " + (new Date(sec*1000L)));
-        for(TimedVariable tv : vars)
+        var instant = Instant.ofEpochSecond(sec);
+        TimedVariable tv = vars.get(instant);
+        if (tv == null)
         {
-            int sect = (int)(tv.getTime().getTime() / 1000L);
-            int dt = sect - (int)sec;
-//Logger.instance().info("findWithin sect=" + sect + ", dt=" + dt);
-            if (dt == 0)
-                return tv;
-
             // 20170525 Changed second clause below from "dt <= fudge" to "dt < fudge".
-            // This will prevent a value from being considered part of two different time slices.
-            // Example roundSec=60, so fudge=30. If sec=12:00:00 we want to accept 11:59:30...12:00:29
+            // This will prevent a value from being considered part of two different time
+            // slices.
+            // Example roundSec=60, so fudge=30. If sec=12:00:00 we want to accept
+            // 11:59:30...12:00:29
             // because 12:00:30 would be considered part of the 12:01 timeslice.
-            if (-fudge <= dt && dt < fudge)
-                return tv;
+            var rangeMap = vars.subMap(instant.minusSeconds(fudge), true, instant.plusSeconds(fudge), false);
+            if (rangeMap.size() == 1)
+            {
+                tv = rangeMap.firstEntry().getValue();
+            }
+            else if (rangeMap.size() > 1)
+            {
+                var lower = rangeMap.firstEntry();
+                var upper = rangeMap.lastEntry();
+                tv = (lower.getKey().toEpochMilli()-instant.toEpochMilli()) < (upper.getKey().toEpochMilli()-instant.toEpochMilli()) ? lower.getValue() : upper.getValue();
+            }
         }
-        return null;
+        return tv;
     }
 
     /**
-     * Convenience method which can be called with a date object
+     * Convenience method which can be called with a date object.
      * @param d
      * @param fudge
      * @return
@@ -343,17 +354,15 @@ public class CTimeSeries
      */
     public boolean deleteWithin(long sec, int fudge)
     {
-        for(int i=0; i<vars.size(); i++)
+        var instant = Instant.ofEpochSecond(sec);
+        boolean ret = vars.remove(instant) != null;
+        if (!ret)
         {
-            TimedVariable tv = vars.get(i);
-            int dt = (int)(tv.getTime().getTime() / 1000L - sec);
-            if (-fudge <= dt && dt <= fudge)
-            {
-                vars.remove(i);
-                return true;
-            }
+            var range = vars.subMap(instant.minusSeconds(fudge), true, instant.plusSeconds(fudge), true);
+            ret = !range.isEmpty();
+            range.clear();
         }
-        return false;
+        return ret;
     }
 
     public void deleteAll()
@@ -372,10 +381,13 @@ public class CTimeSeries
     /**
      * After the fact sorting, do this if you change any of the time tags
      * in the variables in this list and need to re-order them.
+     * 
+     * @deprecated class changed to use of navigable map. manual sorting is no longer required.
      */
+    @Deprecated(forRemoval = true, since = "2026/12/10")
     public synchronized void sort()
     {
-        Collections.sort(vars, tvComparator);
+        //Collections.sort(vars, tvComparator);
     }
 
     /**
@@ -385,12 +397,18 @@ public class CTimeSeries
     public String getNameString()
     {
         if (timeSeriesIdentifier != null)
+        {
             return timeSeriesIdentifier.getDisplayName();
+        }
         String r = tableSelector + interval + ",sdi=" + sdi;
         if (modelId != Constants.undefinedIntKey)
+        {
             r = r + ",modelId=" + modelId;
+        }
         if (modelRunId != Constants.undefinedIntKey)
+        {
             r = r + ",modelRunId=" + modelId;
+        }
         return r;
     }
 
@@ -414,18 +432,12 @@ public class CTimeSeries
     public TimedVariable findPrev(Date ref)
     {
         if (vars.isEmpty())
+        {
             return null;
-        TimedVariable dummy = new TimedVariable(0);
-        dummy.setTime(ref);
-        int idx = Collections.binarySearch(vars, dummy, tvComparator);
-        if (idx < 0)
-            idx = (-idx) - 1;
-
-        // The 'insertion point' would be the next one, so subtract one.
-        // If now less than zero, there are no vars prev to 'sec'.
-        if (--idx < 0)
-            return null;
-        return vars.get(idx);
+        }
+        var instant = ref.toInstant();
+        var entry = vars.lowerEntry(instant);
+        return entry != null ? entry.getValue() : null;
     }
 
     /**
@@ -448,22 +460,12 @@ public class CTimeSeries
     public TimedVariable findNext(Date ref)
     {
         if (vars.isEmpty())
+        {
             return null;
-        int sz = vars.size();
-
-        TimedVariable dummy = new TimedVariable(0);
-        dummy.setTime(ref);
-        int idx = Collections.binarySearch(vars, dummy, tvComparator);
-
-        if (idx < 0)
-            idx = (-idx) - 1;
-        else // the exact time was found. Increment to the next value
-            idx++;
-
-        if (idx < sz)
-            return vars.get(idx);
-        else
-            return null;
+        }
+        var instant = ref.toInstant();
+        var entry = vars.higherEntry(instant);
+        return entry != null ? entry.getValue() : null;
     }
 
     /**
@@ -473,8 +475,10 @@ public class CTimeSeries
      */
     public int findNextIdx(Date ref)
     {
-        for(int idx = 0; idx < vars.size(); idx++)
-            if (!vars.get(idx).getTime().before(ref))
+        var instant = ref.toInstant();
+        var list = new ArrayList<>(vars.keySet());
+        for(int idx = 0; idx < list.size(); idx++)
+            if (!list.get(idx).isBefore(instant))
                 return idx;
         return -1;
     }
@@ -553,10 +557,9 @@ public class CTimeSeries
      */
     public boolean hasAddedOrDeleted()
     {
-        for(TimedVariable tv : vars)
-            if ((tv.getFlags() & (VarFlags.DB_ADDED|VarFlags.DB_DELETED)) != 0)
-                return true;
-        return false;
+        return vars.values()
+                   .parallelStream()
+                   .anyMatch(tv -> (tv.getFlags() & (VarFlags.DB_ADDED|VarFlags.DB_DELETED)) != 0);
     }
 
     /**
@@ -595,27 +598,16 @@ public class CTimeSeries
      */
     public double getMinValue(double defaultMin, Date start, Date end)
     {
-        double min = Double.MAX_VALUE;
-        for(TimedVariable tv : vars)
-        {
-            Date t = tv.getTime();
-            if (start != null && start.compareTo(t) > 0)
-                continue;
-            if (end != null && end.compareTo(t) < 0)
-                continue;
-            int fl = tv.getFlags();
-            if ((fl & IFlags.IS_MISSING) == 0)
-            {
-                try
-                {
-                    double d = tv.getDoubleValue();
-                    if (d < min)
-                        min = d;
-                }
-                catch(NoConversionException ex) {}
-            }
-        }
-        return min == Double.MAX_VALUE ? defaultMin : min;
+        var startInstant = start != null ? start.toInstant() : vars.firstKey();
+        var endInstant = end != null ? end.toInstant() : vars.lastKey();
+        var subRange = vars.subMap(startInstant, endInstant);
+        return subRange.values()
+                       .parallelStream()
+                       .filter(tv -> (tv.getFlags() & IFlags.IS_MISSING) == 0)
+                       .map(TimedVariable::tryGetDoubleValue)
+                       .filter(tv -> tv != Double.NEGATIVE_INFINITY) // SHOULD be covered by the missing filter above, but just in case.
+                       .filter(tv -> tv != Double.MAX_VALUE)
+                       .min(Double::compareTo).orElse(defaultMin);
     }
 
     /**
@@ -636,27 +628,17 @@ public class CTimeSeries
      */
     public double getMaxValue(double defaultMax, Date start, Date end)
     {
-        double max = Double.NEGATIVE_INFINITY;
-        for(TimedVariable tv : vars)
-        {
-            Date t = tv.getTime();
-            if (start != null && start.compareTo(t) > 0)
-                continue;
-            if (end != null && end.compareTo(t) < 0)
-                continue;
-            int fl = tv.getFlags();
-            if ((fl & IFlags.IS_MISSING) == 0)
-            {
-                try
-                {
-                    double d = tv.getDoubleValue();
-                    if (d > max)
-                        max = d;
-                }
-                catch(NoConversionException ex) {}
-            }
-        }
-        return max == Double.NEGATIVE_INFINITY ? defaultMax : max;
+        var startInstant = start != null ? start.toInstant() : vars.firstKey();
+        var endInstant = end != null ? end.toInstant() : vars.lastKey();
+        var subRange = vars.subMap(startInstant, endInstant);
+        return subRange.values()
+                .parallelStream()
+                .filter(tv -> (tv.getFlags() & IFlags.IS_MISSING) == 0)
+                .map(TimedVariable::tryGetDoubleValue)
+                .filter(tv -> tv != Double.NEGATIVE_INFINITY) // SHOULD be covered by the missing filter above, but just
+                                                              // in case.
+                .filter(tv -> tv != Double.MAX_VALUE)
+                .max(Double::compareTo).orElse(defaultMax);
     }
 
 
@@ -700,10 +682,10 @@ public class CTimeSeries
     }
 
     /** @return the list of tasklist record nums used to populate this ts. */
-    public ArrayList<Integer> getTaskListRecNums() { return taskListRecNums; }
+    public ArrayList<Long> getTaskListRecNums() { return taskListRecNums; }
 
     /** Adds a recnum to the list of tasklist record nums. */
-    public void addTaskListRecNum(int recnum) { taskListRecNums.add(recnum); }
+    public void addTaskListRecNum(long recnum) { taskListRecNums.add(recnum); }
 
     /** Clears the list of tasklist record nums. */
     public void clearTaskListRecNums() { taskListRecNums.clear(); }
@@ -740,5 +722,10 @@ public class CTimeSeries
     public void setProperty(String name, String value)
     {
         props.setProperty(name, value);
+    }
+
+    public Collection<TimedVariable> getAll()
+    {
+        return Collections.unmodifiableCollection(this.vars.values());
     }
 }

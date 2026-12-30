@@ -26,14 +26,14 @@ import decodes.sql.DbKey;
 public class RecordRangeHandle
 {
 	private DbKey appId;
-	private ArrayList<Integer> recnums;
-	private HashSet<Integer> failed_recnums;
+	private ArrayList<Long> recnums;
+	private HashSet<Long> failed_recnums;
 
 	public RecordRangeHandle(DbKey appId)
 	{
 		this.appId = appId;
-		recnums = new ArrayList<Integer>();
-		failed_recnums = new HashSet<Integer>();
+		recnums = new ArrayList<>();
+		failed_recnums = new HashSet<>();
 	}
 
 	/** @return the application ID */
@@ -43,7 +43,7 @@ public class RecordRangeHandle
 	 * Adds a record number.
 	 * @param recordNumber the record number
 	 */
-	public void addRecNum(int recordNumber)
+	public void addRecNum(long recordNumber)
 	{
 		recnums.add(recordNumber);
 	}
@@ -66,8 +66,8 @@ public class RecordRangeHandle
 		}
 		if (x > 0)
 		{
-			ArrayList<Integer> oldrn = recnums;
-			recnums = new ArrayList<Integer>();
+			ArrayList<Long> oldrn = recnums;
+			recnums = new ArrayList<Long>();
 			for(; x<n; x++)
 				recnums.add(oldrn.get(x));
 		}
@@ -83,12 +83,12 @@ public class RecordRangeHandle
 	{
 		StringBuilder sb = new StringBuilder();
 		int x=0;
-		for(Iterator<Integer> iit = failed_recnums.iterator(); 
+		for(Iterator<Long> iit = failed_recnums.iterator(); 
 			iit.hasNext() && x < max; x++)
 		{
 			if (x > 0)
 				sb.append(", ");
-			Integer rn = iit.next();
+			Long rn = iit.next();
 			sb.append(rn.toString());
 			iit.remove();
 		}
@@ -100,10 +100,10 @@ public class RecordRangeHandle
 	public int size() { return recnums.size(); }
 
 	/** @return list of tasklist rec #s that had failed computations. */
-	public HashSet<Integer> getFailedRecnums() { return failed_recnums; }
+	public HashSet<Long> getFailedRecnums() { return failed_recnums; }
 
 	/** Called after a computation fails, marks this rec# as failed. */
-	public void markComputationFailed(Integer recnum)
+	public void markComputationFailed(Long recnum)
 	{
 		recnums.remove(recnum);
 		failed_recnums.add(recnum);
