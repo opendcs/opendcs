@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -129,14 +130,8 @@ export interface DetailActions<TSave> {
   cancel: () => void;
 }
 
-export interface HeaderButton {
-  /** Button label text. */
+export interface HeaderButton extends Omit<CaptionButton, "key"> {
   text: string;
-  /** Accessible label for screen readers. */
-  ariaLabel: string;
-  /** Optional Bootstrap icon class shown before the text, e.g. `"bi-plus-lg"`. */
-  icon?: string;
-  onClick: () => void;
 }
 
 export interface AddNewConfig<T> {
@@ -300,6 +295,7 @@ function renderCaptionButtonHtml(btn: CaptionButton): string {
   return (
     `<button type="button"` +
     ` class="btn btn-sm btn-${escapeHtml(btn.variant ?? "secondary")} dt-caption__button"` +
+    (btn.disabled ? " disabled" : "") +
     ` data-caption-action="${escapeHtml(btn.key)}"` +
     ` aria-label="${escapeHtml(btn.ariaLabel)}">` +
     `${icon}${text}` +
@@ -969,10 +965,7 @@ export function AppDataTable<T, TId extends string | number, TSave = T>(
       : []),
     ...(extraHeaderButtons?.map((btn, idx) => ({
       key: `extra-${idx}`,
-      text: btn.text,
-      ariaLabel: btn.ariaLabel,
-      icon: btn.icon,
-      onClick: btn.onClick,
+      ...btn,
     })) ?? []),
   ];
 
@@ -982,21 +975,20 @@ export function AppDataTable<T, TId extends string | number, TSave = T>(
   });
 
   // eslint-disable-next-line react-hooks/refs
-  const captionButtonsSig = captionButtons
-    .map(
-      (b) =>
-        `${b.key}|${b.text ?? ""}|${b.ariaLabel}|${b.icon ?? ""}|${b.variant ?? ""}`,
-    )
-    .join(";");
+  const buttonsHtml = captionButtons.map(renderCaptionButtonHtml).join("");
+  // DataTables retains the toolbar node it receives at initialization.
   const buttonsNode = useMemo(() => {
     if (!hasCaptionButtons) return null;
     const div = document.createElement("div");
     div.className = "dt-caption__actions dt-toolbar-actions";
-    // eslint-disable-next-line react-hooks/refs
-    div.innerHTML = captionButtons.map(renderCaptionButtonHtml).join("");
     return div;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [captionButtonsSig, hasCaptionButtons]);
+  }, [hasCaptionButtons]);
+
+  useLayoutEffect(() => {
+    buttonsNode?.replaceChildren(
+      document.createRange().createContextualFragment(buttonsHtml),
+    );
+  }, [buttonsNode, buttonsHtml]);
 
   useEffect(() => {
     if (!buttonsNode) return;

@@ -201,3 +201,34 @@ export const AddDoesNotChangeTheSavedSort: Story = {
     await expect(await readNames(canvasElement)).toEqual(["alpha", "Mike", "Zulu"]);
   },
 };
+
+export const DynamicToolbarButton: Story = {
+  render: function DynamicToolbar() {
+    const [count, setCount] = useState(0);
+    const label = `Add (${count}/2)`;
+    return (
+      <AppDataTable<Row, number>
+        data={ROWS}
+        getId={(row) => row.id}
+        columns={columns()}
+        dataTableOptions={{ stateSave: false }}
+        extraHeaderButtons={[
+          {
+            text: label,
+            ariaLabel: label,
+            disabled: count >= 2,
+            onClick: () => setCount(count + 1),
+          },
+        ]}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const button = (name: string) => canvas.findByRole("button", { name });
+    await userEvent.click(await button("Add (0/2)"));
+    await userEvent.click(await button("Add (1/2)"));
+    const full = await button("Add (2/2)");
+    await expect(full).toHaveTextContent("Add (2/2)");
+    await expect(full).toBeDisabled();
+  },
+};
