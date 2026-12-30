@@ -867,6 +867,7 @@ CWMS Only - Hydrologic
     "CwmsScreening", "CWMS Validation with CWMS Screening Records"
     "DatchkScreening", "CWMS Validation with DATCHK files"
     "ResEvapAlgorithm", "Calculates Reservoir Water Temperature Profiles and Evaporation"
+    "InflowEstimationAlgo", "Estimates reservoir inflow from storage change, release, and additional outflows"
 
 CwmsRatingMultiIndep
 --------------------
@@ -895,6 +896,8 @@ DatchkScreening
 Exec Class: decodes.cwms.validation.DatchkScreeningAlgorithm
 
 .. include:: reservoir-evaporation-algorithm.rst
+
+.. include:: inflow-estimation-algorithm.rst
 
 HDB Only - Hydrologic
 =====================
