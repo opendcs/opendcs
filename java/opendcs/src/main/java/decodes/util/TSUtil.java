@@ -86,6 +86,26 @@ public class TSUtil
 		return ret;
 	}
 
+    /** Attempt conversion when source and target units are present. */
+    public static void convertUnitsIfPresent(CTimeSeries ts, String targetUnits, String role)
+    {
+        if (ts == null || targetUnits == null)
+        {
+            return;
+        }
+        String sourceUnits = ts.getUnitsAbbr();
+        if (sourceUnits == null || sourceUnits.equalsIgnoreCase(targetUnits))
+        {
+            return;
+        }
+
+        TimeSeriesIdentifier tsid = ts.getTimeSeriesIdentifier();
+        log.debug("Converting {} units for time series '{}' from {} to {}",
+                  role, tsid != null ? tsid.getUniqueString() : ts.getNameString(),
+                  sourceUnits, targetUnits);
+        convertUnits(ts, targetUnits);
+    }
+
 	/**
 	 * Convert units of a CTimeSeries.
 	 * Does nothing if units already match.

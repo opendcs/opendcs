@@ -31,13 +31,11 @@ import opendcs.dai.ComputationQueueDAI;
 import opendcs.dai.IntervalDAI;
 import opendcs.dai.LoadingAppDAI;
 import opendcs.dai.SiteDAI;
-import opendcs.dao.DatabaseConnectionOwner;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfoImpl;
 import lrgs.gui.DecodesInterface;
 import ilex.util.AuthException;
 import ilex.util.PropertiesUtil;
 import decodes.db.*;
+import decodes.sql.DbKey;
 import decodes.sql.DecodesDatabaseVersion;
 import decodes.sql.OracleSequenceKeyGenerator;
 import decodes.sql.SqlDatabaseIO;
@@ -183,9 +181,7 @@ public class CwmsSqlDatabaseIO extends SqlDatabaseIO
 		}
 		if( conInfo == null)
 		{
-			conInfo = new CwmsConnectionInfo();
-			ConnectionLoginInfo info = new ConnectionLoginInfoImpl(sqlDbLocation, _dbUser,password, dbOfficeId);
-			conInfo.setLoginInfo(info);
+			conInfo = new CwmsConnectionInfo(sqlDbLocation, _dbUser,password, dbOfficeId);
 		}
 
 		try
@@ -197,6 +193,7 @@ public class CwmsSqlDatabaseIO extends SqlDatabaseIO
 				{
 					log.info("Connected to DECODES CWMS Database {} as user {} with officeID={}",
 					         sqlDbLocation, _dbUser, dbOfficeId);
+					CwmsConnectionPool.initializeSession(conn, conInfo);
 					readVersionInfo(this, conn);
 
 					// CWMS OPENDCS-16 for DB version >= 68, use old OracleSequenceKeyGenerator,
@@ -323,7 +320,7 @@ public class CwmsSqlDatabaseIO extends SqlDatabaseIO
 	public Connection getConnection()
 	{
 		// Called from DAOs and DbIo to get a new connection from the pool.
-		if (conInfo == null || conInfo.getLoginInfo() == null || pool == null)
+		if (conInfo == null || DbKey.isNull(conInfo.getDbOfficeCode()) || pool == null)
 		{
 			throw new RuntimeException(module + ".getConnection -- loginInfo is null! DB not initialized?");
 		}

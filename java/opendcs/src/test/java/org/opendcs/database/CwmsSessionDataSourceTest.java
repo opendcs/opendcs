@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opendcs.spi.database.AfterUpdate;
 
+import decodes.cwms.CwmsConnectionInfo;
 import decodes.launcher.Profile;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
 
 class CwmsSessionDataSourceTest
 {
@@ -65,11 +65,11 @@ class CwmsSessionDataSourceTest
             assertSame(connection, source.lastConnection);
         }
         assertEquals(2, source.logins.size());
-        assertEquals("test", source.logins.get(0).getUser());
-        assertEquals("other", source.logins.get(1).getUser());
+        assertEquals("test", source.logins.get(0).getUsername());
+        assertEquals("other", source.logins.get(1).getUsername());
         assertEquals("other", source.logins.get(1).getPassword());
-        assertEquals("NWO", source.logins.get(0).getUserOfficeId());
-        assertEquals("NWO", source.logins.get(1).getUserOfficeId());
+        assertEquals("NWO", source.logins.get(0).getOffice());
+        assertEquals("NWO", source.logins.get(1).getOffice());
     }
 
     @Test
@@ -137,7 +137,7 @@ class CwmsSessionDataSourceTest
 
     private static class RecordingSource extends CwmsSessionDataSource
     {
-        final List<ConnectionLoginInfo> logins = new ArrayList<>();
+        final List<CwmsConnectionInfo> logins = new ArrayList<>();
         Connection lastConnection;
         SQLException failure;
         AssertionError fatalFailure;
@@ -148,7 +148,7 @@ class CwmsSessionDataSourceTest
         }
 
         @Override
-        protected void initializeSession(Connection connection, ConnectionLoginInfo loginInfo) throws SQLException
+        protected void initializeSession(Connection connection, CwmsConnectionInfo loginInfo) throws SQLException
         {
             assertTrue(connection.getAutoCommit());
             lastConnection = connection;

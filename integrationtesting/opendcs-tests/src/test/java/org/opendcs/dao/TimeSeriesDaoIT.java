@@ -8,7 +8,9 @@ import static org.opendcs.fixtures.assertions.TimeSeries.assertEquals;
 import static org.opendcs.fixtures.helpers.TestResources.getResource;
 
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.Collection;
+import java.util.Date;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
@@ -88,6 +90,28 @@ public class TimeSeriesDaoIT extends AppTestBase
                                       true, true, false);
                 log.info("Data loaded.");
                 assertEquals(tsIn, result, "Timeseries round trip did not work.");
+
+                final Date deleteStart = tsIn.sampleAt(0).getTime();
+                final Date deleteEnd = tsIn.sampleAt(tsIn.size() - 3).getTime();
+
+                tsDao.deleteTimeSeriesRange(tsIn, deleteStart, deleteEnd);
+
+                final CTimeSeries resultLess = tsDao.makeTimeSeries(tsIdSaved);
+                tsDao.fillTimeSeries(resultLess,
+                        tsIn.sampleAt(0).getTime(),
+                        tsIn.sampleAt(tsIn.size() - 1).getTime(),
+                        true, true, false);
+                if (resultLess.size() > 0)
+                {
+                    final Instant newStart = resultLess.sampleAt(0).getTime().toInstant();
+                    final Instant deleteEndInstant = deleteEnd.toInstant();
+                    assertTrue(newStart.isAfter(deleteEndInstant), () -> "Range delete did not work. deleted To " + deleteEndInstant + ", read started from " + newStart);
+                }
+                else
+                {
+                    fail("Range delete removed all values from the time series.");
+                }
+
                 tsDao.deleteTimeSeries(tsIn.getTimeSeriesIdentifier());
                 final CTimeSeries result2 = tsDao.makeTimeSeries(tsIn.getTimeSeriesIdentifier());
                 tsDao.fillTimeSeries(result2,

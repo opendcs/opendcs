@@ -6,9 +6,8 @@ import java.sql.SQLException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import decodes.cwms.CwmsConnectionInfo;
 import decodes.cwms.CwmsConnectionPool;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfo;
-import usace.cwms.db.dao.util.connection.ConnectionLoginInfoImpl;
 
 /** Initializes CWMS office/security context before handing a connection to an updater. */
 public class CwmsSessionDataSource extends SimpleDataSource
@@ -35,7 +34,7 @@ public class CwmsSessionDataSource extends SimpleDataSource
         boolean initialized = false;
         try
         {
-            initializeSession(connection, new ConnectionLoginInfoImpl(url, user, pass, officeId));
+            initializeSession(connection, new CwmsConnectionInfo(url, user, pass, officeId));
             initialized = true;
             return connection;
         }
@@ -49,13 +48,14 @@ public class CwmsSessionDataSource extends SimpleDataSource
                 }
                 catch (SQLException closeFailure)
                 {
+                    
                     log.warn("Unable to close an uninitialized CWMS connection", closeFailure);
                 }
             }
         }
     }
 
-    protected void initializeSession(Connection connection, ConnectionLoginInfo loginInfo) throws SQLException
+    protected void initializeSession(Connection connection, CwmsConnectionInfo loginInfo) throws SQLException
     {
         CwmsConnectionPool.initializeSession(connection, loginInfo);
     }
