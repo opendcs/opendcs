@@ -272,6 +272,12 @@ export const RendersQualityFlags: Story = {
                         },
                         // Screened, nothing asserted: no marker.
                         { sampleTime: "2026-06-01T01:00:00Z", value: 12.25, flags: 0 },
+                        {
+                          sampleTime: "2026-06-01T02:00:00Z",
+                          value: null,
+                          flags: 1,
+                          flagsDisplay: "Missing",
+                        },
                       ],
                     },
                   ],
@@ -297,9 +303,12 @@ export const RendersQualityFlags: Story = {
     // The raw flag word stays available for anyone who needs the exact bits.
     expect(flagged).toHaveAttribute("title", "flags: 1073741952");
 
-    // The flagged value and the clean one both render, and only one is marked.
     const flaggedCell = flagged.closest("td");
     expect(flaggedCell).toHaveTextContent("998.5");
     expect(screen.getByText("12.25").closest("td")?.textContent).toBe("12.25");
+
+    const missing = await screen.findByText("Missing");
+    expect(missing.closest("td")).toHaveTextContent("—");
+    expect(missing).toHaveAttribute("title", "flags: 1");
   },
 };
