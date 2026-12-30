@@ -95,6 +95,7 @@ testEngines.each { engine ->
         systemProperties += project.properties.findAll {k, v -> k.startsWith("testcontainer")}
         systemProperties += ["opendcs.test.engine": engine]
 
+        jvmArgs += "-Duser.timezone=UTC"
         jvmArgs += "-Djava.io.tmpdir=${tmpdir}"
         jvmArgs += "-Dbuild.dir=${project.layout.buildDirectory.get()}"
         jvmArgs += "-Dopendcs.test.classpath=${classPath}"

@@ -28,7 +28,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -36,7 +35,6 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import org.opendcs.database.ExceptionHelpers;
@@ -982,26 +980,36 @@ public class CwmsTimeSeriesDAO
         }
 
         String tsid = cts.getTimeSeriesIdentifier().getUniqueString();
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-        sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
         try (Connection conn = getConnection();
-             CallableStatement deleteStatement =
-                conn.prepareCall(
-                    "{call cwms_ts.delete_ts(p_cwms_ts_id => ?, p_delete_action => cwms_util.delete_all, p_db_office_id => ?)}"))
+             CallableStatement deleteStatement = conn.prepareCall(
+                "{call cwms_ts.delete_ts("
+                + "p_cwms_ts_id => ?, "
+                + "p_override_protection => 'F', "
+                + "p_start_time => ?, "
+                + "p_end_time => ?, "
+                + "p_start_time_inclusive => 'T', "
+                + "p_end_time_inclusive => 'T', "
+                + "p_version_date => null, "
+                + "p_time_zone => 'UTC', "
+                + "p_date_times => null, "
+                + "p_max_version => 'T', "
+                + "p_ts_item_mask => 1, "
+                + "p_db_office_id => ?)}"))
         {
             log.debug("Calling deleteTs for tsid '{}' for date range: {} to {}",
-                      tsid, sdf.format(from), sdf.format(until));
-
+                      tsid, from, until);
             deleteStatement.setString(1, tsid);
-            deleteStatement.setString(2, dbOfficeId);
-            deleteStatement.execute();                     // Override Protection, F=do not delete protected data.
+            deleteStatement.setDate(2, new java.sql.Date(from.getTime()));
+            deleteStatement.setDate(3, new java.sql.Date(until.getTime()));
+            deleteStatement.setString(4, dbOfficeId);
+            deleteStatement.execute();
         }
         catch(SQLException ex)
         {
-            log.atWarn()
-               .setCause(ex)
-               .log("deleteTimeSeriesRange - Error in CwmsDbTs.deleteTs for tsid '{}' from {} to {}.",
-                       tsid, sdf.format(from), sdf.format(until));
+            throw new DbIoException(
+                String.format("Unable to delete values for tsid '%s' from %s to %s.",
+                              tsid, from, until), ex
+            );
         }
     }
 
