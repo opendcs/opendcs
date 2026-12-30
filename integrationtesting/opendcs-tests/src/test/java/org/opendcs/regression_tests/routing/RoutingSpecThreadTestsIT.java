@@ -88,7 +88,8 @@ class RoutingSpecThreadTestsIT extends AppTestBase
     {
         var spec = new RoutingSpec("regression-spec-lrgs");
         spec.dataSource = new DataSource("regression-lrgs", "lrgs");
-        spec.dataSource.setDataSourceArg("hostname=localhost, username=anonymous, port=" + lrgs.getDdsPort());
+        spec.dataSource.setDataSourceArg("hostname=localhost, username=" + LrgsTestInstance.DDS_USER
+            + ", password=" + LrgsTestInstance.DDS_PASSWORD + ", port=" + lrgs.getDdsPort());
         spec.consumerType = "memory";
         spec.outputFormat = "null";
 

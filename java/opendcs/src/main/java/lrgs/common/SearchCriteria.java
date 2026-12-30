@@ -107,9 +107,13 @@ public class SearchCriteria implements Serializable
     public ArrayList<DcpAddress> ExplicitDcpAddrs;
 
     public int channels[];
-    public static final int CHANNEL_AND=0x200;
+    public static final int CHANNEL_AND=0x10000;
         /* This bit determines how channel specs */
         /* are combined with DCP address specs. */
+        /* It must be higher than any channel number. */
+
+    /** Limits the memory used by a request. Well above the number of GOES channels, to allow for more. */
+    static final int MAX_CHANNELS = 2048;
 
     /// list of data sources to accept data from
     public static final int MAX_SOURCES = 12;
@@ -771,7 +775,7 @@ public class SearchCriteria implements Serializable
                         {
                             int start = Integer.parseInt(t.substring(0, hidx));
                             int end = Integer.parseInt(t.substring(hidx+1));
-                            for(int i=start; i<end; i++)
+                            for(int i=start; i<=end; i++)
                             {
                                 addChannelToken("&" + i);
                             }
@@ -962,6 +966,10 @@ public class SearchCriteria implements Serializable
         {
             channels = new int[1];
         }
+        else if (channels.length >= MAX_CHANNELS)
+        {
+            throw new IllegalArgumentException("More than " + MAX_CHANNELS + " channels");
+        }
         else
         {
             int tmpchan[] = new int[channels.length+1];
@@ -1072,7 +1080,10 @@ public class SearchCriteria implements Serializable
                     }
                     last = c & (~CHANNEL_AND);
                 }
-                ret.append("CHANNEL: " + start + "-" + last + lineSep);
+                if (!individual)
+                {
+                    ret.append("CHANNEL: " + start + "-" + last + lineSep);
+                }
             }
             if (individual)
             {
@@ -1080,7 +1091,7 @@ public class SearchCriteria implements Serializable
                 {
                     ret.append("CHANNEL: "
                         + ((channels[i] & CHANNEL_AND) != 0 ? '&' : '|')
-                        + (channels[i] & 0x1ff) + lineSep);
+                        + (channels[i] & (~CHANNEL_AND)) + lineSep);
                 }
             }
         }

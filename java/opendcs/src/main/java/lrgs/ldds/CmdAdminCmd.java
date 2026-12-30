@@ -15,13 +15,17 @@
 */
 package lrgs.ldds;
 
+import java.io.File;
 import java.io.IOException;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
 
+import ilex.util.EnvExpander;
+
 import lrgs.common.ArchiveException;
 import lrgs.common.LrgsErrorCode;
+import lrgs.lrgsmain.LrgsConfig;
 
 /**
 This is an abstract base-class for all administrative commands.
@@ -70,6 +74,26 @@ public abstract class CmdAdminCmd extends LddsCommand
 			throw new ArchiveException(msg, LrgsErrorCode.DDDSAUTHFAILED, false);
 		}
 		ldds.myStats.setAdmin_done(true);
+	}
+
+	/**
+	 * Find a network list in the shared network list directory. The name is
+	 * refused, not shortened to its last part, because that could be the name
+	 * of a different list. Only the configured directory is expanded, so
+	 * variables in the name have no effect.
+	 * @param listname the list name received from the client.
+	 * @return the file, which might not exist.
+	 * @throws LddsRequestException if the name is not a plain file name.
+	 */
+	protected static File sharedNetlistFile(String listname)
+		throws LddsRequestException
+	{
+		if (!LddsUser.isValidName(listname))
+		{
+			throw new LddsRequestException("Invalid network list name '"
+				+ LddsUser.printable(listname) + "'", LrgsErrorCode.DBADNLIST, false);
+		}
+		return new File(EnvExpander.expand(LrgsConfig.instance().ddsNetlistDir), listname);
 	}
 
 	/**

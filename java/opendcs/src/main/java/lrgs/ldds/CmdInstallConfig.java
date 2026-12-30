@@ -57,8 +57,21 @@ followed by two comma-separated integer fields corresponding to
 public class CmdInstallConfig extends CmdAdminCmd
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
+
+	/** Size of the field that holds the configuration name. */
+	private static final int NAME_FIELD_LENGTH = 64;
+
+	/**
+	 * Longest name for a new network list. "netlist-delete:" and the name must
+	 * fit in the field with a null after them, or the list could not be deleted.
+	 */
+	static final int MAX_NEW_LIST_NAME = NAME_FIELD_LENGTH - 1 - "netlist-delete:".length();
+
 	private String cfgType;
 	private byte[] filedata;
+
+	/** True if there is no null after the name. Clients cut long names to fit. */
+	private final boolean nameFillsField;
 
 	/** @return "CmdInstallConfig"; */
 	public String cmdType()
@@ -73,9 +86,12 @@ public class CmdInstallConfig extends CmdAdminCmd
 	public CmdInstallConfig(byte[] data)
 	{
 		int len = 0;
-		for(; len<data.length && len < 64; len++)
+		for(; len<data.length && len < NAME_FIELD_LENGTH; len++)
+		{
 			if (data[len] == 0)
 				break;
+		}
+		nameFillsField = len == NAME_FIELD_LENGTH;
 		cfgType = new String(data, 0, len);
 		if (data.length <= 64)
 			filedata = null;
@@ -93,6 +109,13 @@ public class CmdInstallConfig extends CmdAdminCmd
 	{
 		File f = null;
 		LrgsConfig cfg = LrgsConfig.instance();
+
+		// The rest of the name could be missing, and this could be a different list.
+		if (nameFillsField)
+		{
+			throw new LddsRequestException("Name too long in '" + cfgType + "'",
+				LrgsErrorCode.DBADNLIST, false);
+		}
 
 		if (cfgType.equalsIgnoreCase("lrgs"))
 		{
@@ -113,8 +136,7 @@ public class CmdInstallConfig extends CmdAdminCmd
 		else if (TextUtil.startsWithIgnoreCase(cfgType, "netlist-delete:"))
 		{
 			String listname = cfgType.substring(15);
-			f = new File(
-				EnvExpander.expand(cfg.ddsNetlistDir + "/" + listname));
+			f = sharedNetlistFile(listname);
 			if (f.exists())
 				f.delete();
 			LddsMessage msg =
@@ -126,18 +148,32 @@ public class CmdInstallConfig extends CmdAdminCmd
 		else if (TextUtil.startsWithIgnoreCase(cfgType, "netlist:"))
 		{
 			String listname = cfgType.substring(8);
-			f = new File(
-				EnvExpander.expand(cfg.ddsNetlistDir + "/" + listname));
+			f = sharedNetlistFile(listname);
+			// Existing lists with longer names can still be updated.
+			if (listname.length() > MAX_NEW_LIST_NAME && !f.exists())
+			{
+				throw new LddsRequestException("Network list name '" + listname
+					+ "' is longer than " + MAX_NEW_LIST_NAME + " characters",
+					LrgsErrorCode.DBADNLIST, false);
+			}
 		}
 		else
 			throw new LddsRequestException("Invalid config name '"
 				+ cfgType + "'", LrgsErrorCode.DBADKEYWORD, false);
 
+		// Check before opening the file, because opening it erases the old contents.
+		if (filedata == null)
+		{
+			throw new LddsRequestException("No contents received for config '"
+				+ cfgType + "'", LrgsErrorCode.DBADINPUTFILE, false);
+		}
+
 		try
 		{
-			FileOutputStream fos = new FileOutputStream(f);
-			fos.write(filedata);
-			fos.close();
+			try (FileOutputStream fos = new FileOutputStream(f))
+			{
+				fos.write(filedata);
+			}
 
 			LddsMessage msg =
 				new LddsMessage(LddsMessage.IdInstConfig, cfgType);

@@ -231,6 +231,15 @@ public class DdsServer extends BasicServer implements Runnable
             return null;
         }
 
+        int maxPerAddress = LrgsConfig.instance().getDdsMaxClientsPerAddress();
+        if (maxPerAddress > 0 && getNumClients(sock.getInetAddress()) >= maxPerAddress)
+        {
+            log.warn("{}:{} Cannot accept new client from {}, already have max of {} connected from this address.",
+                     module, EVT_MAX_CLIENTS, sock.getInetAddress(), maxPerAddress);
+            sock.close();
+            return null;
+        }
+
         AttachedProcess ap = statusProvider.getFreeClientSlot();
         if (ap == null)
         {
@@ -271,6 +280,20 @@ public class DdsServer extends BasicServer implements Runnable
             log.atError().setCause(ex).log("{}:{} - {}", module, EVT_INTERNAL_CLIENT, msg);
             return null;
         }
+    }
+
+    /** @return number of clients connected from an address, including those that have not logged in. */
+    private int getNumClients(InetAddress address)
+    {
+        int count = 0;
+        for (Object client : getAllSvrThreads())
+        {
+            if (address.equals(((BasicSvrThread)client).getSocket().getInetAddress()))
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** From java.lang.Runnable interface. */

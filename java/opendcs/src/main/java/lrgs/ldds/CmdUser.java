@@ -291,6 +291,45 @@ public class CmdUser extends LddsCommand
 		sb.append(pfe.getPropertiesString());
 	}
 
+	/** Refuse a name that cannot be used as a sandbox directory name. */
+	private void checkUsername()
+		throws ArchiveException
+	{
+		if (!LddsUser.isValidName(username))
+		{
+			throw new ArchiveException("Invalid username '" + LddsUser.printable(username) + "'!",
+				LrgsErrorCode.DINVALIDUSER, false);
+		}
+	}
+
+	/** Only an administrator can change the record of another user. */
+	private void checkMaySetUser(LddsThread ldds)
+		throws ArchiveException
+	{
+		if (!ldds.user.isAdmin
+		 && (username == null || !username.equals(ldds.getUserName())))
+		{
+			throw new ArchiveException(
+				"Not authorized to set record for user '" + LddsUser.printable(username) + "'!",
+				LrgsErrorCode.DDDSAUTHFAILED, false);
+		}
+	}
+
+	/**
+	 * Refuse properties with control characters. The properties are saved on one
+	 * line of the password file, so a line break would add a record to the file.
+	 */
+	private void checkProperties()
+		throws ArchiveException
+	{
+		String props = propAssigns == null ? "" : propAssigns.trim();
+		if (!props.equals(LddsUser.printable(props)))
+		{
+			throw new ArchiveException("Invalid character in the properties for user '" + username + "'!",
+				LrgsErrorCode.DBADKEYWORD, false);
+		}
+	}
+
 	private int rm(LddsThread ldds)
 		throws ArchiveException, IOException
 	{
@@ -300,6 +339,8 @@ public class CmdUser extends LddsCommand
 		if (username == null)
 			throw new ArchiveException("No username specified to remove!",
 				LrgsErrorCode.DINVALIDUSER, false);
+
+		checkUsername();
 
 		String dirName =
 			EnvExpander.expand( LrgsConfig.instance().ddsUserRootDir)
@@ -353,15 +394,14 @@ public class CmdUser extends LddsCommand
 	private int set(LddsThread ldds)
 		throws ArchiveException, IOException
 	{
-		if (!ldds.user.isAdmin
-		 && (username == null || !username.equals(ldds.getUserName())))
-			throw new ArchiveException(
-				"Not authorized to set record for user '" + username + "'!",
-				LrgsErrorCode.DDDSAUTHFAILED, false);
+		checkMaySetUser(ldds);
 
 		if (username == null)
 			throw new ArchiveException("No username specified to add/modify!",
 				LrgsErrorCode.DINVALIDUSER, false);
+
+		checkUsername();
+		checkProperties();
 
 		boolean localUser = false;
 
@@ -457,7 +497,7 @@ public class CmdUser extends LddsCommand
 					if (newAuth == null)
 					{
 						// No authenticator provided for a new user?
-						// Set auth to all zeros -- will never match anything.
+						// Set auth to all zeros -- user cannot log in until a password is set.
 						newAuth = "0000000000000000000000000000000000000000";
 					}
 					pfe.setChanged(true);
@@ -499,16 +539,26 @@ public class CmdUser extends LddsCommand
 			if (propAssigns != null && !propAssigns.equals("-") && pfe != null)
 			{
 				// Non admin means user setting his/her own record.
-				// Disallow changing certain props.
+				// Disallow changing certain props, in any upper/lower case spelling.
 				if (!ldds.user.isAdmin)
-					for(int idx = 0; idx < adminProps.length; idx++)
+				{
+					for(String prop : adminProps)
 					{
-						String val = PropertiesUtil.getIgnoreCase(pfe.getProperties(), adminProps[idx]);
-						if (val == null)
-							PropertiesUtil.rmIgnoreCase(userProps, adminProps[idx]);
-						else
-							userProps.setProperty(adminProps[idx], val);
+						userProps.keySet().removeIf(k -> prop.equalsIgnoreCase((String)k));
+						String val = PropertiesUtil.getIgnoreCase(pfe.getProperties(), prop);
+						if (val != null)
+						{
+							userProps.setProperty(prop, val);
+						}
 					}
+				}
+
+				// A name that contains separators would be read back as other properties.
+				if (!PropertiesUtil.string2props(PropertiesUtil.props2string(userProps)).equals(userProps))
+				{
+					throw new ArchiveException("Invalid properties for user '" + username + "'!",
+						LrgsErrorCode.DBADKEYWORD, false);
+				}
 				pfe.setProperties(userProps);
 				pfe.setChanged(true);
 			}
@@ -531,11 +581,8 @@ public class CmdUser extends LddsCommand
 	private int pw(LddsThread ldds)
 		throws ArchiveException, IOException
 	{
-		if (!ldds.user.isAdmin
-		 && (username == null || !username.equals(ldds.getUserName())))
-			throw new ArchiveException("Not authorized to set record for user '" + username + "'!",
-				LrgsErrorCode.DDDSAUTHFAILED, false);
-
+		checkMaySetUser(ldds);
+		checkUsername();
 
 		// Format of data should be:
 		//     pw username base64(encrypt(new text password))
@@ -577,7 +624,7 @@ public class CmdUser extends LddsCommand
 	/** @return a string representation for log messages. */
 	public String toString()
 	{
-		return "User from '" + username + "'";
+		return "User from '" + LddsUser.printable(username) + "'";
 	}
 
 	/** @return the code associated with this command. */

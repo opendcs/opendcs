@@ -17,6 +17,7 @@
 -                Zoe A Miller (zoe.a.miller[@]usace.army.mil)
                  Eric Novotny (eric.v.novotny@usace.army.mil)
 -  
+- Copyright 2026 Adham Momen (contact@adhammomen.com)
 - _Add the copyright date, your name, and email address here. (PLEASE KEEP THIS LINE)_
 - _Your copyright date should be the date you are adding yourself to this file.
 ## Note for U.S. Federal Employees

@@ -24,6 +24,10 @@ import uk.org.webcompere.systemstubs.security.SystemExit;
 
 public class LrgsTestInstance
 {
+    /** A user who can retrieve data. The LRGS requires a password by default. */
+    public static final String DDS_USER = "anonymous";
+    public static final String DDS_PASSWORD = "lrgstest";
+
     private final LrgsMain lrgs;
     private final MsgArchive archive;
     private final QueueLogger queueLogger;
@@ -116,10 +120,11 @@ public class LrgsTestInstance
 
         this.archive = lrgs.msgArchive;
         var pwf = new PasswordFile(new File(lrgsHome, ".lrgs.passwd"));
-        var pwe = new PasswordFileEntry("anonymous");
+        var pwe = new PasswordFileEntry(DDS_USER, DDS_PASSWORD);
         pwe.assignRole("dds");
         pwf.addEntry(pwe);
-        new File(lrgsHome, "users.local/anonymous").mkdirs();
+        pwf.write();
+        new File(lrgsHome, "users/" + DDS_USER).mkdirs();
     }
 
     public MsgArchive getArchive()

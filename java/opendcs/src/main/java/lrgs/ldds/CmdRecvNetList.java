@@ -35,6 +35,10 @@ import lrgs.common.*;
 public class CmdRecvNetList extends LddsCommand
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
+
+	/** Most files in a user's directory. All of the lists in it are read at each login. */
+	static final int MAX_USER_FILES = 256;
+
 	String filename;
 	byte nldata[];
 
@@ -73,15 +77,34 @@ public class CmdRecvNetList extends LddsCommand
 			throw new UnknownUserException(
 				"HELLO required before retrieving GetNetlist.");
 
+		// Dot files in the sandbox belong to the server, e.g. ".suspended".
+		if (filename.startsWith("."))
+		{
+			String msg = "Invalid network list name '" + LddsUser.printable(filename) + "'";
+			log.warn("{} from user '{}'", msg, ldds.getUserName());
+			throw new LddsRequestException(msg, LrgsErrorCode.DBADNLIST, false);
+		}
+
 		try
 		{
 			File nlfile = new File(ldds.user.directory.getCanonicalPath()
 				+ File.separator + filename);
+
+			// Lists that already exist can always be updated.
+			String[] files = ldds.user.directory.list();
+			if (!nlfile.exists() && files != null && files.length >= MAX_USER_FILES)
+			{
+				String msg = "Cannot add a network list, already have the limit of " + MAX_USER_FILES
+					+ " files. Reuse an existing name, or ask the LRGS administrator to delete old lists.";
+				log.warn("{} for user '{}'", msg, ldds.getUserName());
+				throw new LddsRequestException(msg, LrgsErrorCode.DNLISTXCD, false);
+			}
+
 			writeFile(nlfile);
 			LddsMessage msg = new LddsMessage(LddsMessage.IdPutNetlist,
 				filename);
 			ldds.send(msg);
-			log.trace("Successfully saved network list file in {}", nlfile.getPath());
+			log.trace("Successfully saved network list file in {}", LddsUser.printable(nlfile.getPath()));
 		}
 		catch (IOException ex)
 		{
