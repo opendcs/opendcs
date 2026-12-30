@@ -65,6 +65,8 @@ SET:UNITS=in
 2012/01/01-00:00:00,0.12,0
 TSID:TESTSITE4.Precip-Cum.Inst.1Hour.0.group-ts
 2012/01/01-00:00:00,0.14,0
+TSID:TESTSITE4.Precip-Cum.Inst.1Hour.0.group-ts-raw
+2012/01/01-00:00:00,0.14,0
 TSID:ALPH1.Flow.Ave.1Hour.1Hour.group-ts
 SET:UNITS=cfs
 2012/01/01-00:00:00,110.0,0

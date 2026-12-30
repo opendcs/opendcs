@@ -25,5 +25,8 @@
     <SubGroup combine="add">basicGroup</SubGroup>
     <SubGroup combine="subtract">TESTSITE4-ONLY</SubGroup>
   </TsGroup>
-
+  <TsGroup name="all-TESTSITE4">
+    <GroupType>site-group</GroupType>
+    <SiteName>TESTSITE4</SiteName>
+  </TsGroup>
 </CompMetaData>
