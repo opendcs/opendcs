@@ -445,17 +445,17 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
             while(rs != null && rs.next())
             {
                 String username = rs.getString("username");
-                String db_office_id = rs.getString("db_office_id");
-                String user_group_id = rs.getString("user_group_id");
+                String dbOfficeId = rs.getString("db_office_id");
+                String userGroupId = rs.getString("user_group_id");
 
                 log.fine("privilegedOfficeId: username='" + username + "' "
-                    + "db_office_id='" + db_office_id + "' "
-                    + "user_group_id='" + user_group_id + "' "
+                    + "db_office_id='" + dbOfficeId + "' "
+                    + "user_group_id='" + userGroupId + "' "
                     );
 
                 // We look for groups "CCP Proc", "CCP Mgr", and "CCP Reviewer".
                 // Ignore anything else.
-                String gid = user_group_id.trim();
+                String gid = userGroupId.trim();
                 if (!TextUtil.startsWithIgnoreCase(gid, "CCP"))
                     continue;
 
@@ -465,7 +465,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
                 for(; existingIdx < ret.size(); existingIdx++)
                 {
                     StringPair sp = ret.get(existingIdx);
-                    if (sp.first.equalsIgnoreCase(db_office_id))
+                    if (sp.first.equalsIgnoreCase(dbOfficeId))
                     {
                         existingPriv = sp.second;
                         break;
@@ -491,7 +491,7 @@ public final class CwmsConnectionPool implements ConnectionPoolMXBean, javax.sql
                     }
                 }
                 else // this item is first privilege seen for this office.
-                    ret.add(new StringPair(db_office_id, gid));
+                    ret.add(new StringPair(dbOfficeId, gid));
             }
             return ret;
         }

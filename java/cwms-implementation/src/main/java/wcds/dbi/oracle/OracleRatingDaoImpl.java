@@ -37,6 +37,10 @@ import oracle.jdbc.OracleConnection;
  */
 public class OracleRatingDaoImpl
 {
+    private static final String CWMS_20_CWMS_T_DATE_TABLE = "CWMS_20.CWMS_T_DATE_TABLE";
+    private static final String CWMS_20_CWMS_T_STR_TAB = "CWMS_20.CWMS_T_STR_TAB";
+    private static final String CWMS_20_CWMS_T_DOUBLE_TAB_TAB_T = "CWMS_20.CWMS_T_DOUBLE_TAB_TAB_T";
+    private static final String CWMS_20_CWMS_T_DOUBLE_TAB = "CWMS_20.CWMS_T_DOUBLE_TAB";
     private final Connection conn;
     private final OracleConnection oraConn;
 
@@ -75,7 +79,7 @@ public class OracleRatingDaoImpl
                 }
              """))
         {
-            rateStmt.registerOutParameter(1, Types.ARRAY, "CWMS_20.CWMS_T_DOUBLE_TAB");
+            rateStmt.registerOutParameter(1, Types.ARRAY, CWMS_20_CWMS_T_DOUBLE_TAB);
             rateStmt.setString(2, ratingSpecId);
             rateStmt.setArray(3, arrays.add(createValuesArray(oraConn, indVals)));
             rateStmt.setArray(4, arrays.add(createUnitsArray(oraConn, units)));
@@ -120,7 +124,7 @@ public class OracleRatingDaoImpl
         {
             bindValues[i] = values[i];
         }
-        return conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB", bindValues);
+        return conn.createOracleArray(CWMS_20_CWMS_T_DOUBLE_TAB, bindValues);
     }
 
     /**
@@ -142,10 +146,10 @@ public class OracleRatingDaoImpl
             {
                 row[j] = values[i][j];
             }
-            var inputs = conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB", row);
+            var inputs = conn.createOracleArray(CWMS_20_CWMS_T_DOUBLE_TAB, row);
             structList.add(inputs);
         }
-        return conn.createOracleArray("CWMS_20.CWMS_T_DOUBLE_TAB_TAB_T", structList.toArray());
+        return conn.createOracleArray(CWMS_20_CWMS_T_DOUBLE_TAB_TAB_T, structList.toArray());
     }
 
     /**
@@ -157,7 +161,7 @@ public class OracleRatingDaoImpl
      */
     private static Array createUnitsArray(OracleConnection conn, String[] units) throws SQLException
     {
-        return conn.createOracleArray("CWMS_20.CWMS_T_STR_TAB", units);
+        return conn.createOracleArray(CWMS_20_CWMS_T_STR_TAB, units);
     }
 
     /**
@@ -177,7 +181,7 @@ public class OracleRatingDaoImpl
         {
             dates[i] = new java.sql.Date(times[i]);
         }
-        return conn.createOracleArray("CWMS_20.CWMS_T_DATE_TABLE", dates);
+        return conn.createOracleArray(CWMS_20_CWMS_T_DATE_TABLE, dates);
     }
 
     public double[] reverseRate(String ratingSpecId, String officeId,
@@ -202,7 +206,7 @@ public class OracleRatingDaoImpl
                 }
              """))
         {
-            rateStmt.registerOutParameter(1, Types.ARRAY, "CWMS_20.CWMS_T_DOUBLE_TAB");
+            rateStmt.registerOutParameter(1, Types.ARRAY, CWMS_20_CWMS_T_DOUBLE_TAB);
             rateStmt.setString(2, ratingSpecId);
             rateStmt.setArray(3, arrays.add(createValuesArray(oraConn, indVals)));
             rateStmt.setArray(4, arrays.add(createUnitsArray(oraConn, units)));
