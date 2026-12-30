@@ -92,7 +92,7 @@ npmInstall.dependsOn genTask
 
 node {
     // Version of Node.js to install. Required.
-    version = '20.10.0'
+    version = '24.13.1'
     
    
     // Whether to download Node.js if it is not already installed. Defaults to true.
@@ -103,6 +103,7 @@ node {
     // Configure a proxy for the download. Optional.
     // distBaseUrl = 'https://custom.node.dist.mirror'
     nodeProjectDir = project.layout.buildDirectory.dir("generated/openApi")
+    distBaseUrl = null
 }
 
 //jar.dependsOn bundle

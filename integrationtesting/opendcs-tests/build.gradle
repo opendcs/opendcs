@@ -164,7 +164,7 @@ testEngines.each { engine ->
         def guiWar = project(':opendcs-web-ui-react').tasks.named('war').get().archiveFile.get().asFile.getAbsolutePath()
         jvmArgs += "-Dopendcs.restapi.warfile=${restWar}"
         jvmArgs += "-Dopendcs.gui.warfile=${guiWar}"
-
+        jvmArgs += "-Duser.timezone=UTC"
         jvmArgs += "-Djava.io.tmpdir=${tmpdir}"
         jvmArgs += "-Dbuild.dir=${project.layout.buildDirectory.get()}"
         jvmArgs += "-Dopendcs.test.classpath=${classPath}"

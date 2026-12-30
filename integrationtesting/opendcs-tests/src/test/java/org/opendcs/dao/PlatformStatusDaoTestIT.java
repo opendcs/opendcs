@@ -102,6 +102,10 @@ class PlatformStatusDaoTestIT extends AppTestBase
 
             var listOut = networkListDao.save(tx, list);
 
+            // Other tests in the suite may have left a status row for this fixture
+            // platform behind, so start from a clean slate for the assertion below.
+            statusDao.deletePlatformStatus(tx, platform.getId());
+
             var statuses = statusDao.getPlatformStatusForNetList(tx, listOut.getId(), -1, -1);
             assertTrue(statuses.isEmpty());
 

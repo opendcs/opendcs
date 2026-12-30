@@ -74,32 +74,11 @@ public class ImporterHelper
 	public ImportResults doImport(File test, File comp, TsImporter importer)
 	{
 		ImportResults.Builder results = new ImportResults.Builder();
-		for (File comp_data : test.listFiles())
+        File[] testFiles = test.listFiles();
+        for (File comp_data : testFiles)
 		{
-			// Process comp xml
 			String name = comp_data.getName();
-			if (name.contains("Comp.xml"))
-			{
-				log.info("Comps: {}", comp_data.getAbsolutePath());
-				String compstr = comp_data.getAbsolutePath();
-				List<String> compxml =  Arrays.asList(compstr);
-				ImportComp ic = new ImportComp(tsDb, true, false, compxml);
-				ic.runApp();
-
-				DbComputation testComp = null;
-				try (ComputationDAI compdao = tsDb.makeComputationDAO())
-				{
-					testComp = compdao.getComputationByName(test.getName()+comp.getName());
-					results.withTsCompIds(testComp.getId().getValue());
-				}
-				catch (NoSuchObjectException | DbIoException ex)
-				{
-					String msg = String.format("Error getting Computation: %s%s", test.getName(), comp.getName());
-					log.atError().setCause(ex).log(msg);
-					throw new ImportException(msg, ex);
-				}
-			}
-			else if (name.contains(".config"))
+			if (name.contains(".config"))
 			{
 				handleConfig(comp_data);
 			}
@@ -111,6 +90,9 @@ public class ImporterHelper
 
 		try
 		{
+			// Load the time series first. ImportComp resolves each computation parameter by
+			// looking up its time series, so importing the computation before the time series
+			// leaves the parameters unbound and the computation cannot read its inputs.
 			final String timeseries = "timeseries";
 			results.withInputTsList(loadTSimport(buildFilePath(test.getAbsolutePath(), timeseries, "inputs"), importer));
 			results.withOutputTsList(loadTSimport(buildFilePath(test.getAbsolutePath(), timeseries, "outputs"), importer));
@@ -118,7 +100,6 @@ public class ImporterHelper
 
 			loadRatingimport(buildFilePath(test.getAbsolutePath(), "rating"));
 			loadScreenings(buildFilePath(test.getAbsolutePath(), "screenings"));
-			return results.build();
 		}
 		catch(Exception ex)
 		{
@@ -126,7 +107,43 @@ public class ImporterHelper
 			log.atError().setCause(ex).log(msg);
 			throw new ImportException(msg, ex);
 		}
+
+        if (importComputations(testFiles))
+        {
+			DbComputation testComp = null;
+			try (ComputationDAI compdao = tsDb.makeComputationDAO())
+			{
+				testComp = compdao.getComputationByName(test.getName()+comp.getName());
+				results.withTsCompIds(testComp.getId().getValue());
+			}
+			catch (NoSuchObjectException | DbIoException ex)
+			{
+				String msg = String.format("Error getting Computation: %s%s", test.getName(), comp.getName());
+				log.atError().setCause(ex).log(msg);
+				throw new ImportException(msg, ex);
+			}
+		}
+		return results.build();
 	}
+
+    /** Import all computation definitions after their time series are available. */
+    public boolean importComputations(File[] testFiles)
+    {
+        List<String> files = Arrays.stream(testFiles)
+                .filter(File::isFile)
+                .filter(file -> file.getName().endsWith("Comp.xml"))
+                .map(File::getAbsolutePath)
+                .sorted()
+                .toList();
+        if (files.isEmpty())
+        {
+            return false;
+        }
+
+        log.info("Importing computations from {}", files);
+        new ImportComp(tsDb, true, false, files).runApp();
+        return true;
+    }
 
 	private void handleConfig(File compData)
 	{

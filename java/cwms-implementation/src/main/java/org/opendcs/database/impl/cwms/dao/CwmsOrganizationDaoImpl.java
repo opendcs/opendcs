@@ -26,18 +26,14 @@ import org.opendcs.database.api.OpenDcsDataException;
 import org.opendcs.database.dai.OrganizationDao;
 import org.opendcs.database.impl.cwms.jdbi.mapper.CwmsOfficeMapper;
 import org.opendcs.database.impl.cwms.jdbi.mapper.office.CwmsOfficeReducer;
-import org.opendcs.database.impl.opendcs.jdbi.logging.DetailSqlLogger;
-import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.opendcs.utils.sql.SqlKeywords;
 import org.opendcs.utils.sql.SqlQueries;
 import org.openide.util.lookup.ServiceProvider;
-import org.slf4j.Logger;
 import org.stringtemplate.v4.ST;
 
 @ServiceProvider(service = OrganizationDao.class, path ="dao/CWMS-Oracle")
 public final class CwmsOrganizationDaoImpl implements OrganizationDao
 {
-    private static final Logger log = OpenDcsLoggerFactory.getLogger();
     private static final String SELECT = """
             with primary_office(office_code, office_id, office_type, eroc, long_name, report_to_office_code ) as (
                 select office_code, office_id, office_type, eroc, long_name, report_to_office_code
@@ -77,7 +73,6 @@ public final class CwmsOrganizationDaoImpl implements OrganizationDao
             {
                 query.bind("offset", offset);
             }
-            query.setSqlLogger(new DetailSqlLogger(log));
             return query.registerRowMapper(officeMapper)
                         .reduceResultSet(new LinkedHashMap<>(), new CwmsOfficeReducer(officeMapper, reportsToMapper))
                         .values()
