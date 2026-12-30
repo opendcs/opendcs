@@ -27,7 +27,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -35,7 +34,6 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
-import java.util.TimeZone;
 import java.util.concurrent.TimeUnit;
 
 import org.opendcs.database.ExceptionHelpers;
@@ -732,7 +730,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
         // We use the RMA Java interface to write to DB
         try (Connection conn = getConnection();
-             var arrays = new SqlArrayResources();
+             var arrays = new SqlArrayResources()
             )
         {
             ArrayList<Long> msecArray = new ArrayList<Long>();
@@ -765,7 +763,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 log.debug(" Calling store for ts_id='{}', office='{}' with {} values, units='{}'",
                           path, dbOfficeId, num2write, ts.getUnitsAbbr());
                 timedStore(ts, path, versionDate, overrideProtection, CwmsConstants.REPLACE_ALL,
-                          conn, num2write, arrays.add(createTsvArray(conn, tsData)));
+                          conn, arrays.add(createTsvArray(conn, tsData)));
             }
 
             // Handle the special values with No OVERWRITE flag:
@@ -792,7 +790,7 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
                 log.debug(" Calling store (no overwrite) for ts_id='{}' with {} values, units='{}'",
                        path, num2write, ts.getUnitsAbbr());
                 timedStore(ts, path, versionDate, overrideProtection, CwmsConstants.REPLACE_MISSING_VALUES_ONLY,
-                           conn, num2write, arrays.add(createTsvArray(conn, tsData)));
+                           conn, arrays.add(createTsvArray(conn, tsData)));
             }
 
             TimeSeriesIdentifier tsIdCached = cache.getByUniqueName(tsId.getUniqueString());
@@ -880,8 +878,8 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
      * @throws SQLException if the store operation fails
      */
     private void timedStore(CTimeSeries ts, String path, java.sql.Date versionDate, boolean overrideProtection,
-                            String method, Connection conn, int num2write,
-                            Array timeSeriesData) throws SQLException {
+                            String method, Connection conn, Array timeSeriesData) throws SQLException
+    {
         try (var tsStoreTimer = MDCTimer.startTimer("storeTs");
              var storeStmt = conn.prepareCall("""
                 {call cwms_ts.store_ts(p_cwms_ts_id => ?, p_units => ?,p_timeseries_data => ?, p_store_rule => ?, p_override_prot => ?,p_versiondate => ?, p_office_id => ?, p_create_as_lrts => 'F')}
@@ -1730,5 +1728,5 @@ public class CwmsTimeSeriesDAO extends DaoBase implements TimeSeriesDAI
 
     private record Tsv(Instant dateTime, Double value, int qualityCode)
     {
-    };
+    }
 }
