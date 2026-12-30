@@ -74,8 +74,8 @@ public class ImporterHelper
 	public ImportResults doImport(File test, File comp, TsImporter importer)
 	{
 		ImportResults.Builder results = new ImportResults.Builder();
-		File compFile = null;
-		for (File comp_data : test.listFiles())
+        File[] testFiles = test.listFiles();
+        for (File comp_data : testFiles)
 		{
 			String name = comp_data.getName();
 			if (name.contains(".config"))
@@ -85,10 +85,6 @@ public class ImporterHelper
 			else if (name.endsWith(".sql"))
 			{
 				handleSql(comp_data);
-			}
-			else if (name.contains("Comp.xml"))
-			{
-				compFile = comp_data;
 			}
 		}
 
@@ -112,14 +108,8 @@ public class ImporterHelper
 			throw new ImportException(msg, ex);
 		}
 
-		if (compFile != null)
-		{
-			log.info("Comps: {}", compFile.getAbsolutePath());
-			String compstr = compFile.getAbsolutePath();
-			List<String> compxml = Arrays.asList(compstr);
-			ImportComp ic = new ImportComp(tsDb, true, false, compxml);
-			ic.runApp();
-
+        if (importComputations(testFiles))
+        {
 			DbComputation testComp = null;
 			try (ComputationDAI compdao = tsDb.makeComputationDAO())
 			{
@@ -135,6 +125,25 @@ public class ImporterHelper
 		}
 		return results.build();
 	}
+
+    /** Import all computation definitions after their time series are available. */
+    public boolean importComputations(File[] testFiles)
+    {
+        List<String> files = Arrays.stream(testFiles)
+                .filter(File::isFile)
+                .filter(file -> file.getName().endsWith("Comp.xml"))
+                .map(File::getAbsolutePath)
+                .sorted()
+                .toList();
+        if (files.isEmpty())
+        {
+            return false;
+        }
+
+        log.info("Importing computations from {}", files);
+        new ImportComp(tsDb, true, false, files).runApp();
+        return true;
+    }
 
 	private void handleConfig(File compData)
 	{
