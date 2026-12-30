@@ -20,6 +20,8 @@ import ilex.util.EnvExpander;
 import java.io.IOException;
 import java.io.File;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
@@ -165,15 +167,23 @@ public class DcpMsgRetriever
 		}
 
 		// Load network lists into aggregate sorted list of DCP addresses.
+		// Load each file once, so that repeats in a request do not use more memory.
+		Set<File> loaded = new HashSet<>();
 		if (crit.NetlistFiles != null)
+		{
 			for(String fn : crit.NetlistFiles)
 			{
 				File f = findNetworkListFile(fn);
-				if (f != null)
-					loadNetworkListFile(f);
-				else
+				if (f == null)
+				{
 					throw new IOException("No such network list '" + fn + "'");
+				}
+				if (loaded.add(f))
+				{
+					loadNetworkListFile(f);
+				}
 			}
+		}
 		loadDcpAddresses();
 
 		// sort all addresses in ascending order.
@@ -475,99 +485,58 @@ public class DcpMsgRetriever
 
 	/**
 	 * Finds a network list file in one of several possible directories.
-	 * If the name is a complete path (i.e. starts with a separatorChar)
-	 * then use complete path as specified. Then, if necessary, look in:
+	 * The name comes from the client. If it is a path, only the last part is
+	 * used, because the path may be from the client's system. Then look in:
 	 * <ul>
 	 * <li>Sandbox directory for current 'username'
-	 * <li>DCP Data User directory for current username.
+	 * <li>Shared network list directory
 	 * <li>~lrgs/netlist
 	 * <li>~lrgs/netlist/remote
 	 * </ul>
+	 * Each directory is searched for the name, and then the name with '.nl' added.
+	 * Only the directories are expanded, so variables in the name have no effect.
 	 * @param name the file name
 	 * @return File object if a file was found, null if not.
 	 */
 	File findNetworkListFile(String name)
 	{
 		log.trace("Looking for list '{}'", name);
-		if (name == null || name.length() == 0)
-			return null;
-
-		String path, exp;
-		File f;
-
-		// If it is a complete path, just make sure file exists.
-		if (name.charAt(0) == '~'
-		 || name.indexOf('/') != -1 || name.indexOf('\\') != -1)
+		if (name == null)
 		{
-			exp = EnvExpander.expand(name);
-			log.trace("Looking at Explicit list '{}'", exp);
-			f = new File(exp);
-			if (f.isFile())
-				return f;
-			else
+			return null;
+		}
+
+		name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
+
+		// Dot files in the sandbox belong to the server, e.g. ".suspended".
+		if (name.isEmpty() || name.startsWith("."))
+		{
+			return null;
+		}
+
+		File homeNetlistDir = new File(EnvExpander.expand("~" + File.separatorChar + "netlist"));
+		File[] dirs = {
+			userSandbox,
+			new File(EnvExpander.expand(LrgsConfig.instance().ddsNetlistDir)),
+			homeNetlistDir,
+			new File(homeNetlistDir, "remote")
+		};
+		for (File dir : dirs)
+		{
+			if (dir == null) // There is no sandbox if this is not a DDS user.
 			{
-				/*
-				  Path name may have been from remote system and not applicable
-				  to this server. Strip off the path, and attempt to find the
-				  file in the usual places.
-				*/
-				int idx = name.lastIndexOf('/');
-				if (idx != -1)
-					name = name.substring(idx+1);
-				else if ((idx = name.lastIndexOf('\\')) != -1)
-					name = name.substring(idx+1);
-				else
-					return null;
+				continue;
+			}
+			for (String filename : new String[] {name, name + ".nl"})
+			{
+				File f = new File(dir, filename);
+				log.trace("Looking for list '{}'", f.getPath());
+				if (f.isFile())
+				{
+					return f;
+				}
 			}
 		}
-
-		// Look in user' directory under the Root for LDDS users
-		// specified in the config file:
-		if (userSandbox != null)
-		{
-			f = new File(userSandbox, name);
-			log.trace("Looking for user list '{}'", f.getPath());
-			if (f.isFile())
-				return f;
-
-			// Try with the '.nl' extension
-			f = new File(userSandbox, name + ".nl");
-			log.trace("Looking for user list '{}'", f.getPath());
-			if (f.isFile())
-				return f;
-		}
-
-		// Look in shared netlist directory
-		path = LrgsConfig.instance().ddsNetlistDir + "/" + name;
-		exp = EnvExpander.expand(path);
-		log.trace("Looking for shared list '{}'", exp);
-		f = new File(exp);
-		if (f.isFile())
-			return f;
-		// Try with the '.nl' extension
-		exp = exp + ".nl";
-		f = new File(exp);
-		log.trace("Looking for shared list '{}'", exp);
-		if (f.isFile())
-			return f;
-
-		// Look in ~lrgs/netlist
-		path = "~" + File.separatorChar + "netlist" + File.separatorChar + name;
-		exp = EnvExpander.expand(path);
-		log.trace("Looking for shared list '{}'", exp);
-		f = new File(exp);
-		if (f.isFile())
-			return f;
-
-		// Look in ~lrgs/netlist/remote
-		path = "~" + File.separatorChar + "netlist" + File.separatorChar +
-			"remote" + File.separatorChar + name;
-		exp = EnvExpander.expand(path);
-		log.trace("Looking for home list '{}'", exp);
-		f = new File(exp);
-		if (f.isFile())
-			return f;
-
 		return null;
 	}
 

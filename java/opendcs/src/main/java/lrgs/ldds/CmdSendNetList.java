@@ -57,10 +57,15 @@ public class CmdSendNetList extends LddsCommand
 	public CmdSendNetList(String filename)
 	{
 		int idx = filename.lastIndexOf('/');
-		if (idx == -1)
-			idx = filename.lastIndexOf('\\');
 		if (idx != -1)
+		{
 			filename = filename.substring(idx+1);
+		}
+		idx = filename.lastIndexOf('\\');
+		if (idx != -1)
+		{
+			filename = filename.substring(idx+1);
+		}
 		this.filename = filename;
 	}
 
@@ -94,11 +99,11 @@ public class CmdSendNetList extends LddsCommand
 			msg.MsgData = msgdata;
 			ldds.send(msg);
 
-			log.trace("Successfully retrieved and sent network list file {}", nlfile.getPath());
+			log.trace("Successfully retrieved and sent network list file {}", LddsUser.printable(nlfile.getPath()));
 		}
 		catch(IOException ioe)
 		{
-			throw new NoSuchFileException("Cannot send netlist '" + filename, ioe);
+			throw new NoSuchFileException("Cannot send netlist '" + LddsUser.printable(filename), ioe);
 		}
 		return 0;
 	}

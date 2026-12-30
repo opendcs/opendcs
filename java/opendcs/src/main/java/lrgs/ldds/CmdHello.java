@@ -59,7 +59,7 @@ public class CmdHello extends LddsCommand
 		}
 
 		log.debug("Received {}, data.length={}{}",
-				  toString(), data.length, (ddsVersion==null ? "" : (" dds="+ddsVersion)));
+				  this, data.length, (ddsVersion==null ? "" : (" dds="+LddsUser.printable(ddsVersion))));
 	}
 
 	/** @return "CmdHello"; */
@@ -78,12 +78,12 @@ public class CmdHello extends LddsCommand
 	public int execute(LddsThread ldds)
 		throws IOException, ArchiveException
 	{
-		log.debug("executing HELLO username='{}' for {}", username , ldds.getClientName());
+		log.debug("executing {} for {}", this, ldds.getClientName());
 
 		if (ldds.isAuthRequired())
 		{
 			String s = "Attempted unauthenticated connection by user '"
-				+ username + "' rejected. This server requires authentication.";
+				+ LddsUser.printable(username) + "' rejected. This server requires authentication.";
 			// AuthFailedException will always hangup on user.
 			throw new AuthFailedException(s);
 		}
@@ -94,6 +94,15 @@ public class CmdHello extends LddsCommand
 			ldds.statLogger.incrBadUsernames();
 			// AuthFailedException will always hangup on user.
 			throw new AuthFailedException("Empty user name");
+		}
+
+		try { LddsUser.checkName(username); }
+		catch(UnknownUserException ex)
+		{
+			ldds.myStats.setSuccessCode(DdsConnectionStats.SC_BAD_USERNAME);
+			ldds.statLogger.incrBadUsernames();
+			log.warn("Refusing HELLO from {}: {}", ldds.getClientName(), ex.getMessage());
+			throw ex;
 		}
 
 		ldds.myStats.setUserName(username);
@@ -134,6 +143,7 @@ public class CmdHello extends LddsCommand
 			catch(UnknownUserException ex2)
 			{
 				ldds.myStats.setSuccessCode(DdsConnectionStats.SC_BAD_USERNAME);
+				ldds.statLogger.incrBadUsernames();
 				// If this throws, allow it to propagate.
 				ex2.addSuppressed(ex);
 				throw ex2;
@@ -180,7 +190,7 @@ public class CmdHello extends LddsCommand
 
 	public String toString()
 	{
-		return "HELLO from '" + username + "'";
+		return "HELLO from '" + LddsUser.printable(username) + "'";
 	}
 
 	/** @return the code associated with this command. */

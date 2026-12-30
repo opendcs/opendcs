@@ -111,8 +111,7 @@ public class CmdReturnConfig extends CmdAdminCmd
 		}
 		else if (TextUtil.startsWithIgnoreCase(cfgType, "netlist:"))
 		{
-			String nlname = cfg.ddsNetlistDir + "/" + cfgType.substring(8);
-			f = new File(EnvExpander.expand(nlname));
+			f = sharedNetlistFile(cfgType.substring(8));
 		}
 		else
 			throw new LddsRequestException("Invalid config name '"

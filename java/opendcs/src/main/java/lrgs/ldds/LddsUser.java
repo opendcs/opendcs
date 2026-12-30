@@ -22,6 +22,7 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.util.Date;
+import java.util.regex.Pattern;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
@@ -34,6 +35,10 @@ Holds the remote user's name and the sandbox directory.
 public class LddsUser
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
+
+	/** Must not start with '.', '@' or '-', at most 64 characters. */
+	private static final Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}");
+
 	/** This user's name */
 	String name;
 
@@ -74,11 +79,10 @@ public class LddsUser
 	public LddsUser(String name, String userRoot)
 		throws UnknownUserException
 	{
-		this.name = name;
+		this.name = checkName(name);
 
 		// First check for a sub-directory under Ldds Root:
-		String dirpath = EnvExpander.expand(userRoot +
-				File.separatorChar + name);
+		String dirpath = EnvExpander.expand(userRoot) + File.separatorChar + name;
 		directory = new File(dirpath);
 		if (!directory.isDirectory())
 		{
@@ -88,6 +92,44 @@ public class LddsUser
 		isAuthenticated = false;
 		sessionKey = null;
 		isAdmin = false;
+	}
+
+	/**
+	 * The user name is also the name of the user's sandbox directory, so it
+	 * must be a single directory name and not a path.
+	 * @param name the user name received from the client.
+	 * @return true if the name can be used as a sandbox directory name.
+	 */
+	public static boolean isValidName(String name)
+	{
+		return name != null && VALID_NAME.matcher(name).matches();
+	}
+
+	/**
+	 * Refuse a user name that is not valid.
+	 * @param name the user name received from the client.
+	 * @return the same name, if it is valid.
+	 * @throws UnknownUserException if the name is not valid. The message can be logged.
+	 */
+	static String checkName(String name)
+		throws UnknownUserException
+	{
+		if (!isValidName(name))
+		{
+			throw new UnknownUserException("Invalid LRGS User name '" + printable(name) + "'", true);
+		}
+		return name;
+	}
+
+	/**
+	 * Text from a client can hold line breaks or terminal escapes, which could
+	 * forge log lines. Use this before logging text that was not validated.
+	 * @param text the text received from the client, may be null.
+	 * @return the text with each control character replaced by a question mark.
+	 */
+	static String printable(String text)
+	{
+		return text == null ? null : text.replaceAll("[\\x00-\\x1f\\x7f-\\x9f]", "?");
 	}
 
 	public File getDirectory() { return directory; }

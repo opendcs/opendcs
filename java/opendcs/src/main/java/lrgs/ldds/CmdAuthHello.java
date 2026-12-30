@@ -47,6 +47,8 @@ This class handles the authenticated hello message on the server side.
 public class CmdAuthHello extends LddsCommand
 {
 	private static final Logger log = OpenDcsLoggerFactory.getLogger();
+	private static final LoginDelay LOGIN_DELAY = new LoginDelay(() -> System.nanoTime() / 1000000L);
+
 	/** The user name */
 	String username;
 
@@ -66,6 +68,9 @@ public class CmdAuthHello extends LddsCommand
 
 	/** Alternate directory for the password file. */
 	public static final String ALT_LRGS_PASSWORD_FILE_NAME = "~/.lrgs.passwd";
+
+	/** User name, and also the password, of the account included in earlier releases. */
+	private static final String DEFAULT_ADMIN = "lrgsadmin";
 
 	/** Maximum allowable clock difference: 20 min. */
 	public static final long MAX_CLOCK_DIFF = (20L * 60L * 1000L);
@@ -101,11 +106,11 @@ public class CmdAuthHello extends LddsCommand
 			if (st.hasMoreTokens())
 				ddsVersion = st.nextToken();
 
-			log.debug("Received {} {}", toString(), (ddsVersion==null ? "" : (" dds="+ddsVersion)));
+			log.debug("Received {} {}", this, (ddsVersion==null ? "" : (" dds="+LddsUser.printable(ddsVersion))));
 		}
 		catch(NoSuchElementException ex)
 		{
-			log.atWarn().setCause(ex).log("Invalid arguments in AuthHello message '{}'", args);
+			log.atWarn().setCause(ex).log("Invalid arguments in AuthHello message '{}'", LddsUser.printable(args));
 		}
 	}
 
@@ -134,6 +139,15 @@ public class CmdAuthHello extends LddsCommand
 			throw new UnknownUserException("AuthHello missing required arguments", true);
 		}
 
+		try { LddsUser.checkName(username); }
+		catch(UnknownUserException ex)
+		{
+			ldds.myStats.setSuccessCode(DdsConnectionStats.SC_BAD_USERNAME);
+			ldds.statLogger.incrBadUsernames();
+			log.warn("Refusing AuthHello from {}: {}", ldds.getClientName(), ex.getMessage());
+			throw ex;
+		}
+
 		long mt = 0;
 		try
 		{
@@ -142,9 +156,8 @@ public class CmdAuthHello extends LddsCommand
 		}
 		catch(ParseException pe)
 		{
-			log.atWarn()
-			   .setCause(pe)
-			   .log("Received AuthHello with invalid time format from user {} at {}", username, ldds.getHostName());
+			log.warn("Received AuthHello with invalid time format '{}' from user {} at {}",
+					 LddsUser.printable(timestr), username, ldds.getHostName());
 			throw new LddsRequestException(toString()
 				+ ", invalid time format '" + timestr 
 				+ "', must be YYDDDHHMMSS", 
@@ -165,10 +178,13 @@ public class CmdAuthHello extends LddsCommand
 				LrgsErrorCode.DDDSAUTHFAILED, true);
 		}
 
+		waitForTurn(ldds);
+
 		PasswordFileEntry pfe;
 		try { pfe = getPasswordFileEntry(username); }
 		catch(UnknownUserException ex)
 		{
+			countFailedLogin(ldds);
 			log.atWarn()
 			   .setCause(ex)
 			   .log("Received AuthHello with bad username '{}' from host {}", username, ldds.getHostName());
@@ -185,6 +201,22 @@ public class CmdAuthHello extends LddsCommand
 			String msg = "Rejecting connection from user '" + username 
 				+ "' -- does not have permission to use DDS";
 			throw new AuthFailedException(msg);
+		}
+
+		// The stored hash is the secret that both sides use to build the authenticator.
+		// With no password assigned there is no secret, so there is nothing to compare to.
+		// The same is true of the default password in earlier releases, because it is published.
+		boolean isAssigned = pfe.isPasswordAssigned();
+		if (!isAssigned || (DEFAULT_ADMIN.equals(username) && pfe.matchesPassword(DEFAULT_ADMIN)))
+		{
+			ldds.myStats.setSuccessCode(DdsConnectionStats.SC_BAD_PASSWORD);
+			ldds.myStats.setUserName(username);
+			ldds.statLogger.incrBadPasswords();
+			log.warn("Rejecting connection from user '{}' -- {}. Use editPasswd on this server to set a password. Client {}",
+					 username, isAssigned ? "the default password is not allowed" : "no password is assigned",
+					 ldds.getClientName());
+			countFailedLogin(ldds);
+			throw new LddsRequestException("Bad password", LrgsErrorCode.DDDSAUTHFAILED, true);
 		}
 		
 		// LddsUser ctor will throw UnknownUserException if no sandbox dir.
@@ -226,6 +258,7 @@ public class CmdAuthHello extends LddsCommand
 			ldds.statLogger.incrBadPasswords();
 			log.warn(" Rejecting connection from user '{}' -- bad password used from client {}",
 					 username, ldds.getClientName());
+			countFailedLogin(ldds);
 			
 			// If this is the 3rd consecutive bad password, suspend account for 30 sec.
 			if (LrgsConfig.instance().getPasswordChecker() != null)
@@ -357,9 +390,53 @@ public class CmdAuthHello extends LddsCommand
 		else
 			System.out.println(pfe.toString());
 	}
+
+	/** After several failed logins from this client's address, wait before checking another password. */
+	private static void waitForTurn(LddsThread ldds)
+		throws LddsRequestException
+	{
+		long wait = LOGIN_DELAY.takeTurn(ldds.getSocket().getInetAddress(), failedLoginDelay());
+		if (wait == 0)
+		{
+			return;
+		}
+		try
+		{
+			if (wait > 0)
+			{
+				log.debug("Delaying login from {} for {} ms", ldds.getClientName(), wait);
+				Thread.sleep(wait);
+				return;
+			}
+		}
+		catch(InterruptedException ex)
+		{
+			Thread.currentThread().interrupt();
+		}
+		throw new LddsRequestException("Too many failed logins from this address. Try again later.",
+			LrgsErrorCode.DDDSAUTHFAILED, true);
+	}
+
+	private static void countFailedLogin(LddsThread ldds)
+	{
+		long delay = failedLoginDelay();
+		if (LOGIN_DELAY.failed(ldds.getSocket().getInetAddress(), delay) && delay > 0)
+		{
+			log.warn("{} failed logins from {}. Delaying more logins from this address.",
+					 LoginDelay.FREE_FAILURES, ldds.getClientName());
+		}
+	}
+
+	/** @return milliseconds, or 0 for no delay. */
+	private static long failedLoginDelay()
+	{
+		return LrgsConfig.instance().getDdsFailedLoginDelay() * 1000L;
+	}
+
 	/**
 	 * Read the password file and extract the entry for the named user.
-	 * @param user the user to search for.
+	 * @param user the user to search for. Check a name from a client before this,
+	 *  because it is logged.
 	 * @return the PasswordFileEntry for the named user
 	 * @throws UnknownUserException if the user cannot be found.
 	 */
@@ -475,7 +552,7 @@ public class CmdAuthHello extends LddsCommand
 	/** @return a string representation for log messages. */
 	public String toString()
 	{
-		return "AuthHello from '" + username + "'";
+		return "AuthHello from '" + LddsUser.printable(username) + "'";
 	}
 
 	/** @return the code associated with this command. */

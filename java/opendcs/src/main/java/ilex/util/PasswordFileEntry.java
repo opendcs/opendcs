@@ -193,19 +193,29 @@ public class PasswordFileEntry implements HasProperties, Cloneable, Serializable
 		StringBuffer sb = new StringBuffer(username);
 		sb.append(':');
 		if (roles != null)
+		{
 			for(int i = 0; i<roles.length; i++)
 			{
 				sb.append(roles[i]);
 				if (i < roles.length-1)
+				{
 					sb.append(',');
+				}
 			}
+		}
 		else
+		{
 			sb.append("none");
+		}
 		sb.append(':');
 		if (ShaPassword != null)
+		{
 			sb.append(ByteUtil.toHexString(ShaPassword));
-		else // All zeros will never match anything but won't cause parse error.
+		}
+		else // All zeros means no password is assigned. See isPasswordAssigned().
+		{
 			sb.append("0000000000000000000000000000000000000000");
+		}
 
 		sb.append(":" + getPropertiesString());
 		return sb.toString();
@@ -511,6 +521,10 @@ public class PasswordFileEntry implements HasProperties, Cloneable, Serializable
 		this.lastModified = lastModified;
 	}
 
+	/**
+	* A user without an assigned password must be refused an authenticated login.
+	* @return false if there is no password hash, or if it is all zeros.
+	*/
 	public boolean isPasswordAssigned()
 	{
 		if (ShaPassword == null)

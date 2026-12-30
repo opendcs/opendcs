@@ -425,11 +425,37 @@ to stop the process. The primary use is in Container systems, or OS Service Mana
 LRGS Configuration
 ==================
 
-After the initial installation, the LRGS comes with an administrative
-user account named “lrgsadmin” with password “lrgsadmin”.
+The LRGS does not come with any user accounts. Before you can connect,
+create an administrative account on the LRGS machine. On a Linux or Unix
+system, create a sandbox directory for the user and the password file:
 
-You are strongly encouraged to change this password after first starting
-the LRGS.
+.. code-block:: bash
+
+    cd $LRGSHOME
+    mkdir -p users/lrgsadmin
+    touch .lrgs.passwd
+    chmod 600 .lrgs.passwd
+
+Then run “editPasswd” and type the following. You will be prompted for the
+password after the first line:
+
+.. code-block:: text
+
+    adduser lrgsadmin
+    addrole lrgsadmin dds
+    addrole lrgsadmin admin
+    write
+    quit
+
+Earlier releases included the “lrgsadmin” account with the password
+“lrgsadmin”. The LRGS no longer accepts that password. If your LRGS still
+uses it, run “editPasswd” and type the following to set a new one:
+
+.. code-block:: text
+
+    passwd lrgsadmin
+    write
+    quit
 
 After starting the LRGS server as described above, start the real-time
 status display on the same machine with the command:
@@ -439,8 +465,8 @@ rtstat
 Along the top, type “localhost” for hostname and “lrgsadmin” for user
 name. Also check the box and type the password for lrgsadmin.
 
-If this is your first time connecting, Hit File – Set Password from the
-menu in the upper left. Then reconnect with the new password.
+To change your password later, Hit File – Set Password from the menu in
+the upper left. Then reconnect with the new password.
 
 You can now select File – LRGS Configuration from the menu at the upper
 left. As shown in `Figure 5-6 <#anchor-31>`__, you will be presented
@@ -558,6 +584,17 @@ beginning of the line.
 |              |              |              | the IP       |        |
 |              |              |              | Address.     |        |
 +--------------+--------------+--------------+--------------+--------+
+| ddsFailedL\  | Integer      | 5            | Seconds      | No     |
+| oginDelay    |              |              | between      |        |
+|              |              |              | logins from  |        |
+|              |              |              | one IP       |        |
+|              |              |              | address      |        |
+|              |              |              | after 5      |        |
+|              |              |              | failed       |        |
+|              |              |              | logins. Set  |        |
+|              |              |              | to 0 for no  |        |
+|              |              |              | delay.       |        |
++--------------+--------------+--------------+--------------+--------+
 | d\           | Integer      | 16003        | TCP Port on  | No     |
 | dsListenPort |              |              | which to     |        |
 |              |              |              | listen for   |        |
@@ -572,6 +609,22 @@ beginning of the line.
 |              |              |              | that can be  |        |
 |              |              |              | supported on |        |
 |              |              |              | this LRGS.   |        |
++--------------+--------------+--------------+--------------+--------+
+| d\           | Integer      | 50           | Maximum      | No     |
+| dsMaxClient\ |              |              | number of    |        |
+| sPerAddress  |              |              | simultaneous |        |
+|              |              |              | DDS clients  |        |
+|              |              |              | from one IP  |        |
+|              |              |              | address. Set |        |
+|              |              |              | to 0 for no  |        |
+|              |              |              | limit.       |        |
+|              |              |              | Clients      |        |
+|              |              |              | behind the   |        |
+|              |              |              | same proxy   |        |
+|              |              |              | or NAT       |        |
+|              |              |              | gateway      |        |
+|              |              |              | share an     |        |
+|              |              |              | address.     |        |
 +--------------+--------------+--------------+--------------+--------+
 | ddsMinHourly | Integer      | 0            | If set to    | Yes    |
 |              |              |              | positive     |        |
@@ -631,16 +684,13 @@ beginning of the line.
 |              |              |              | other        |        |
 |              |              |              | parameters.  |        |
 +--------------+--------------+--------------+--------------+--------+
-| dd\          | true/false   | false        | Set to true  | No     |
-| sRequireAuth |              |              | if you want  |        |
-|              |              |              | to require   |        |
-|              |              |              | all DDS      |        |
-|              |              |              | clients to   |        |
+| dd\          | true/false   | true         | If true, all | No     |
+| sRequireAuth |              |              | DDS clients  |        |
+|              |              |              | must         |        |
 |              |              |              | authenticate |        |
 |              |              |              | themselves   |        |
-|              |              |              | via          |        |
-|              |              |              | ha           |        |
-|              |              |              | sh/password. |        |
+|              |              |              | with a       |        |
+|              |              |              | password.    |        |
 |              |              |              | See          |        |
 |              |              |              | discussion   |        |
 |              |              |              | below.       |        |
@@ -1193,11 +1243,23 @@ following operations:
 The first two functions are inherently read-only. No one can harm your
 system using these functions.
 
-By default, DDS allows un-authenticated connections for the first two
-functions. This means that the client must supply a valid user name, but
-no password. However, for a more secure system, you can restrict access
-to authorized clients to whom you have supplied a password. To do this,
-set the “ddsRequireAuth” variable to true.
+By default, DDS requires every client to connect with a user name and
+password. You can allow un-authenticated connections for the first two
+functions by setting the “ddsRequireAuth” variable to false. The client
+must then supply a valid user name, but no password. This is not
+recommended, because anyone who knows or guesses a user name can connect.
+
+Earlier versions allowed un-authenticated connections by default, and
+their “lrgs.conf” file contains “ddsRequireAuth=false”. An upgrade does
+not change that file. To require passwords on an existing system, give
+each user a password, set “ddsRequireAuth” to true, and restart the LRGS.
+
+After 5 failed logins from one IP address, the LRGS waits 5 seconds
+between logins from that address, to slow down password guessing. The
+correct password still works after the wait. If many logins are already
+waiting, more are refused. This ends 10 minutes after the last failed
+login. You can change the wait with “ddsFailedLoginDelay”, or set
+it to 0 to turn it off.
 
 Additionally, *if* you connect to the server with a password *and* you
 are defined on the server as an administrator, you will have the
@@ -1311,8 +1373,7 @@ Figure 5‑7: User Administration Screen.
 By pressing the ‘Add’ button, or by selecting a user and pressing ‘Edit’
 you will see the dialog shown in `Figure 5-8 <#anchor-46>`__. You are
 *strongly* urged to define a password even if your server doesn’t
-require one. We anticipate that authenticated connections will be the
-norm in the near future.
+require one. By default, users without a password cannot connect.
 
 .. image:: ./media/legacy/lrgs-userguide/im-04-dds-user-info.png
    :width: 2.4839in
@@ -1325,7 +1386,8 @@ You can edit the following information about each user:
 -  DDS User Name – each user’s name must be unique and is case
    *sensitive*.
 -  DDS Password – May be left blank if this user only uses
-   unauthenticated access.
+   unauthenticated access, which the server refuses unless
+   “ddsRequireAuth” is false.
 -  Permissions or ‘roles’. Currently only two are recognized:
 -  Ability to retrieve DCP messages and status
 -  Administrative privileges
@@ -2222,6 +2284,12 @@ the root directory where these are stored. See section
 `?? <#anchor-33>`__ for instructions on creating DDS user accounts on
 your server.
 
+A user cannot add a network list when this directory already has 256
+files. They can still replace an existing list by uploading one with the
+same name. Users cannot delete their own lists, so an administrator must
+delete old ones on the server. By default they are in
+$LRGSHOME/users/*username*.
+
 Password-Authenticated Connections
 ----------------------------------
 
@@ -2442,8 +2510,8 @@ In the upper left quadrant you specify connection information:
 -  User Name specifies your ID for connecting to the host.
 
 -  The Password field is for authenticated connections to a DDS server.
-   Leave the password field blank for a standard (unauthenticated)
-   connection.
+   Leave the password field blank only if the server allows
+   unauthenticated connections.
 
 The middle-left section of the screen is where you specify search
 criteria. You can specify the name of a search criteria file. This file

@@ -304,7 +304,7 @@ public class LrgsConfig implements PropertiesOwner
     public static final int def_ddsListenPort = 16003;
     public static final String def_ddsBindAddr = null;
     public static final int def_ddsMaxClients = 150;
-    public static final boolean def_ddsRequireAuth = false;
+    public static final boolean def_ddsRequireAuth = true;
     public static final boolean def_ddsAllowAdmin = false;
     public static final String def_ddsUsageLog = "$LRGSHOME/dds-log";
     public static final String def_ddsNetlistDir = "$LRGSHOME/netlist";
@@ -359,6 +359,12 @@ public class LrgsConfig implements PropertiesOwner
             "Name of class that does password checking. If not set, then all passwords accepted."),
         new PropertySpec("localIpMask", PropertySpec.STRING,
             "(e.g. 192.168.0.0/24) Local IP addresses will not be displayed on rtstat page"),
+        new PropertySpec("ddsMaxClientsPerAddress", PropertySpec.INT,
+            "(default=50) Maximum simultaneous DDS clients from one IP address. Set to 0 for no limit."
+            + " Clients behind the same proxy or NAT gateway share an address."),
+        new PropertySpec("ddsFailedLoginDelay", PropertySpec.INT,
+            "(default=5) Seconds between DDS logins from one IP address after several failed logins from it."
+            + " Set to 0 for no delay."),
         new PropertySpec("hideHostNames", PropertySpec.BOOLEAN,
             "(default=false) Set to true to hide host names on the rtstat display."),
         new PropertySpec("restrictEventsToAdmin", PropertySpec.BOOLEAN,
@@ -594,6 +600,18 @@ public class LrgsConfig implements PropertiesOwner
     public int getDamsNtTimeout()
     {
         return this.getMiscIntProperty("damsNtTimeout", 20);
+    }
+
+    /** @return maximum DDS clients from one IP address, or 0 for no limit. */
+    public int getDdsMaxClientsPerAddress()
+    {
+        return getMiscIntProperty("ddsMaxClientsPerAddress", 50);
+    }
+
+    /** @return seconds between logins from an IP address with several failed logins, or 0 for no delay. */
+    public int getDdsFailedLoginDelay()
+    {
+        return getMiscIntProperty("ddsFailedLoginDelay", 5);
     }
 
     public String getSangomaIfName()
