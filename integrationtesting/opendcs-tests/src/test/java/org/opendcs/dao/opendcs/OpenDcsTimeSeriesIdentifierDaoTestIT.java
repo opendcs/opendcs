@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.opendcs.fixtures.helpers.TestResources.getResource;
 
+import java.time.Instant;
+import java.util.Date;
 import java.util.TimeZone;
 
 import org.jdbi.v3.core.Handle;
@@ -28,8 +30,11 @@ import decodes.db.Constants;
 import decodes.db.Site;
 import decodes.sql.DbKey;
 import decodes.tsdb.CpDependsNotify;
+import decodes.tsdb.CTimeSeries;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TsImporter;
+import decodes.tsdb.VarFlags;
+import ilex.var.TimedVariable;
 import opendcs.opentsdb.OpenTimeSeriesDAO;
 import opendcs.opentsdb.StorageTableSpec;
 
@@ -116,6 +121,45 @@ class OpenDcsTimeSeriesIdentifierDaoTestIT extends AppTestBase
             assertEquals(before + OpenTimeSeriesDAO.interval2estAnnualValues(input.getIntervalOb()), after,
                          "Allocation must add to the existing annual load");
             tx.rollback();
+        }
+    }
+
+    @Test
+    void reading_empty_series_does_not_allocate_storage() throws Exception
+    {
+        try (var reader = tsDb.makeTimeSeriesDAO();
+             var writer = tsDb.makeTimeSeriesDAO())
+        {
+            var id = (CwmsTsId)tsDb.makeTsId("TESTSITE1.Precip.Total.1Hour.1Hour.storage-regression");
+            id.setStorageUnits("in");
+            reader.createTimeSeries(id);
+            try
+            {
+                var readerId = id.copyNoKey();
+                readerId.setKey(id.getKey());
+                var output = new CTimeSeries(readerId);
+                output.setUnitsAbbr("in");
+                assertEquals(0, reader.fillTimeSeries(output, null, null));
+                var dao = db.getDao(TimeSeriesIdentifierDao.class).orElseThrow();
+                try (var tx = db.newTransaction())
+                {
+                    assertEquals(-1, ((CwmsTsId)dao.getById(tx, id.getKey()).orElseThrow()).getStorageTable(),
+                        "Reading an empty series must not allocate storage");
+                }
+
+                var input = new CTimeSeries(id);
+                input.setUnitsAbbr("in");
+                input.addSample(new TimedVariable(Date.from(Instant.parse("2012-01-01T00:00:00Z")),
+                    12.5, VarFlags.TO_WRITE));
+                writer.saveTimeSeries(input);
+
+                assertEquals(1, reader.fillTimeSeries(output, null, null));
+                assertEquals(12.5, output.sampleAt(0).getDoubleValue());
+            }
+            finally
+            {
+                reader.deleteTimeSeries(id);
+            }
         }
     }
 
