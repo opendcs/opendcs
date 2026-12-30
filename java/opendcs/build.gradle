@@ -52,15 +52,7 @@ dependencies {
     implementation(libs.org.json.json)
 
     implementation(libs.bundles.hec.local) // transitive dependencies no longer pulled in.
-
-    implementation(libs.hec.cwms.ratings.core) {
-        exclude group: "com.oracle.database.jdbc"
-        exclude group: "mil.army.usace.hec", module: "hec-monolith"
-    }
-    // hec-monolith uses the following dependencies
-    implementation(libs.hec.nucleus.metadata)
-    implementation(libs.hec.nucleus.data)
-    implementation(libs.com.google.flogger)
+    implementation(libs.com.google.flogger) // hec-monolith uses Flogger for logging.
 
     api(libs.org.slf4j.api)
     implementation(libs.bundles.jdbi)
