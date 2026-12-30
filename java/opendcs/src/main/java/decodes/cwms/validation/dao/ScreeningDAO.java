@@ -144,7 +144,7 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
             ArrayList<ScreeningCriteria> cpCriteriaArray = screening.getCriteriaSeasons();
             if (cpCriteriaArray.size() == 0)
             {
-                warning("Screening " + screening.getScreeningName() + " has no criteria sets.");
+                log.warn("Screening {} has no criteria sets.", screening.getScreeningName());
                 return; // No criteria to write
             }
 
@@ -269,8 +269,8 @@ public class ScreeningDAO extends DaoBase implements ScreeningDAI
                     }
                 if (screening == null)
                 {
-                    warning("Screening criteria with code=" + screeningCode + " but there is no "
-                        + "matching screening id");
+                    log.warn("Screening criteria with code={} but there is no "
+                        + "matching screening id", screeningCode);
                     return; // shouldn't happen
                 }
                 rsAddCriteria(rs, screening);
