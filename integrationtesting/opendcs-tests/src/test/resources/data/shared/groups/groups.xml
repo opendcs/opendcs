@@ -29,4 +29,15 @@
     <GroupType>site-group</GroupType>
     <SiteName>TESTSITE4</SiteName>
   </TsGroup>
+  <TsGroup name="all-group-ts">
+    <GroupType>by-version</GroupType>
+    <Description>All possible group-ts elements</Description>
+    <Member type="Version" value="group-ts"/>
+    <Member type="Version" value="group-ts-raw"/>
+  </TsGroup>
+  <TsGroup name="no-testsite4-from-sub">
+    <GroupType>generic</GroupType>
+    <SubGroup combine="add">all-group-ts</SubGroup>
+    <SubGroup combine="subtract">all-TESTSITE4</SubGroup>
+  </TsGroup>
 </CompMetaData>
