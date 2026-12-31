@@ -206,7 +206,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
                 log.info("Starting Application " + app.appName() + "{" + app.app().getName()+"}");
                 runningApp = BackgroundTsDbApp.forApp(
                                 app.app(),app.appName(),configuration.getPropertiesFile(),
-                                setupLog(app.appName()+".log"),environment
+                                setupLog(configuration, app.appName()+".log"),environment
                             );
                 runningApps.put(app.appName(),runningApp);
             }
@@ -300,7 +300,7 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 
         if (!files.isEmpty())
         {
-           Programs.DbImport(setupLog("decodes-setup.log"), configuration.getPropertiesFile(), env, exit, properties, files.toArray(new String[0]));
+           Programs.DbImport(setupLog(configuration, "decodes-setup.log"), configuration.getPropertiesFile(), env, exit, properties, files.toArray(new String[0]));
         }
     }
 
@@ -336,14 +336,14 @@ public class OpenDCSTestConfigExtension implements BeforeAllCallback, BeforeEach
 
         if (!files.isEmpty())
         {
-            Programs.CompImport(setupLog("computation-setup.log"), configuration.getPropertiesFile(), env, exit, files.toArray(new String[0]));
+            Programs.CompImport(setupLog(configuration, "computation-setup.log"), configuration.getPropertiesFile(), env, exit, files.toArray(new String[0]));
         }
     }
     /**
      * Save a little typing to generate a log name in the test data setup handlers.
      * @return
      */
-    private File setupLog(String logName) {
+    public static File setupLog(Configuration configuration, String logName) {
         return new File(configuration.getUserDir(),"/" + logName);
     }
 

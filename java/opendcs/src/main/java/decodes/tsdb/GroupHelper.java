@@ -25,6 +25,7 @@ import java.util.TreeSet;
 
 import org.opendcs.utils.logging.OpenDcsLoggerFactory;
 import org.slf4j.Logger;
+import org.slf4j.MDC;
 
 import opendcs.dai.TimeSeriesDAI;
 import opendcs.dai.TsGroupDAI;
@@ -129,63 +130,79 @@ public abstract class GroupHelper
 	protected TsIdSet doExpandTsGroup(TsGroup grp, ArrayList<DbKey> groupIdsDone)
 		throws DbIoException
 	{
-		log.debug("doExpandTsGroup '{}'", grp.getGroupName());
-		TsIdSet tsIdSet = new TsIdSet();
-
-		// There may be dups & circular references in the hierarchy.
-		// Only process each group once.
-		for(DbKey id : groupIdsDone)
-			if (id.equals(grp.getGroupId()))
-			{
-				tsIdSet.addAll(grp.getExpandedList());
-				return tsIdSet;
-			}
-
-		groupIdsDone.add(grp.getGroupId());
-
-		/** Some implementations (CWMS) have to compile regex's etc., before expanding. */
-		prepareForExpand(grp);
-
-		// Add the explicitely named tsid members
-		for(TimeSeriesIdentifier tsid : grp.getTsMemberList())
-			tsIdSet.add(tsid);
-
-		// Check the TSID part filters against the entire TSID cache.
-		try ( TimeSeriesDAI timeSeriesDAO = tsdb.makeTimeSeriesDAO() )
+		final TsIdSet tsIdSet = new TsIdSet();
+		try (var mdc = MDC.putCloseable("currentGroup", grp.getGroupName()))
 		{
-			ArrayList<TimeSeriesIdentifier> cachedTsids = timeSeriesDAO.listTimeSeries();
-			log.trace("...cached TSID list has {} TSIDs.", cachedTsids.size());
-			log.trace("...group has {} datatypes.", grp.getDataTypeIdList().size());
-			for(TimeSeriesIdentifier tsid : cachedTsids)
+			log.debug("doExpandTsGroup '{}'", grp.getGroupName());
+
+			// There may be dups & circular references in the hierarchy.
+			// Only process each group once.
+			for(DbKey id : groupIdsDone)
 			{
-				if (passesParts(grp, tsid))
+				if (id.equals(grp.getGroupId()))
 				{
-					tsIdSet.add(tsid);
+					tsIdSet.addAll(grp.getExpandedList());
+					return tsIdSet;
 				}
 			}
-			log.trace("...after passesParts loop '{}' has {} TSIDs.", grp.getGroupName(), tsIdSet.size());
-		}
 
-		// Do the include/exclude/intersect with sub-groups
-		for(TsGroup inclGroup : grp.getIncludedSubGroups())
-		{
-			TreeSet<TimeSeriesIdentifier> addedTsids = doExpandTsGroup(inclGroup, groupIdsDone);
-			tsIdSet.addAll(addedTsids);
-		}
-		for(TsGroup exclGroup : grp.getExcludedSubGroups())
-		{
-			TreeSet<TimeSeriesIdentifier> exclTsids = doExpandTsGroup(exclGroup, groupIdsDone);
-			tsIdSet.removeAll(exclTsids);
-		}
+			groupIdsDone.add(grp.getGroupId());
 
-		for(TsGroup intsGroup : grp.getIntersectedGroups())
-		{
-			TreeSet<TimeSeriesIdentifier> intsTsids = doExpandTsGroup(intsGroup, groupIdsDone);
-			tsIdSet.retainAll(intsTsids);
+			/** Some implementations (CWMS) have to compile regex's etc., before expanding. */
+			prepareForExpand(grp);
+
+			// Add the explicitely named tsid members
+			for(TimeSeriesIdentifier tsid : grp.getTsMemberList())
+			{
+				tsIdSet.add(tsid);
+			}
+
+			// Check the TSID part filters against the entire TSID cache.
+			try ( TimeSeriesDAI timeSeriesDAO = tsdb.makeTimeSeriesDAO() )
+			{
+				ArrayList<TimeSeriesIdentifier> cachedTsids = timeSeriesDAO.listTimeSeries();
+				log.trace("...cached TSID list has {} TSIDs.", cachedTsids.size());
+				log.trace("...group has {} datatypes.", grp.getDataTypeIdList().size());
+				for(TimeSeriesIdentifier tsid : cachedTsids)
+				{
+					if (passesParts(grp, tsid))
+					{
+						tsIdSet.add(tsid);
+					}
+				}
+				log.trace("...after passesParts loop '{}' has {} TSIDs.", grp.getGroupName(), tsIdSet.size());
+			}
+
+			// Do the include/exclude/intersect with sub-groups
+			for(TsGroup inclGroup : grp.getIncludedSubGroups())
+			{
+				log.trace("Adding {}", inclGroup.getGroupName());
+				TreeSet<TimeSeriesIdentifier> addedTsids = doExpandTsGroup(inclGroup, groupIdsDone);
+				tsIdSet.addAll(addedTsids);
+			}
+			for(TsGroup exclGroup : grp.getExcludedSubGroups())
+			{
+				log.trace("Subtracting {}", exclGroup.getGroupName());
+				TreeSet<TimeSeriesIdentifier> exclTsids = doExpandTsGroup(exclGroup, groupIdsDone);
+				tsIdSet.removeAll(exclTsids);
+			}
+
+			for(TsGroup intsGroup : grp.getIntersectedGroups())
+			{
+				log.trace("Intersecting {}", intsGroup.getGroupName());
+				TreeSet<TimeSeriesIdentifier> intsTsids = doExpandTsGroup(intsGroup, groupIdsDone);
+				tsIdSet.retainAll(intsTsids);
+			}
+
+			log.debug("Evaluated group '{}' has {} TSIDs.", grp.getGroupName(), tsIdSet.size());
+			if (log.isTraceEnabled())
+			{
+				for (var tsId: tsIdSet)
+				{
+					log.trace("Expansion includes {}", tsId.getUniqueString());
+				}
+			}
 		}
-
-		log.debug("Evaluated group '{}' has {} TSIDs.", grp.getGroupName(), tsIdSet.size());
-
 		return tsIdSet;
 	}
 
