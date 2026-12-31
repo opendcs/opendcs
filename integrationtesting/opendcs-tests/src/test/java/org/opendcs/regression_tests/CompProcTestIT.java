@@ -1,6 +1,8 @@
 package org.opendcs.regression_tests;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.opendcs.fixtures.helpers.TestResources.getResource;
 
@@ -19,6 +21,7 @@ import org.opendcs.fixtures.AppTestBase;
 import org.opendcs.fixtures.annotations.ComputationConfigurationRequired;
 import org.opendcs.fixtures.annotations.ConfiguredField;
 import org.opendcs.fixtures.annotations.DecodesConfigurationRequired;
+import org.opendcs.fixtures.annotations.EnableIfTsDb;
 import org.opendcs.fixtures.annotations.TsdbAppRequired;
 import org.opendcs.fixtures.assertions.Waiting;
 import org.opendcs.fixtures.helpers.BackgroundTsDbApp;
@@ -34,6 +37,7 @@ import decodes.tsdb.CpCompDependsUpdater;
 import decodes.tsdb.DataCollection;
 import decodes.tsdb.TimeSeriesDb;
 import decodes.tsdb.TimeSeriesIdentifier;
+import opendcs.dai.ComputationDAI;
 import opendcs.dai.LoadingAppDAI;
 import opendcs.dai.TimeSeriesDAI;
 import opendcs.dao.DaoBase;
@@ -193,6 +197,35 @@ public class CompProcTestIT extends AppTestBase
                                              rs -> rs.getInt(1), -1,
                                              inputKey),
                          "Bad records were left in the tasklist.");
+        }
+    }
+
+
+    @Test
+    @EnableIfTsDb("CWMS-Oracle")
+    @ComputationConfigurationRequired({"shared/loading-apps.xml", "CompProc/Precip/comps.xml"})
+    void test_get_new_data_handles_delete_entries_without_units() throws Exception {
+         try(TimeSeriesDAI tsDAI = db.makeTimeSeriesDAO();
+            LoadingAppDAI laDAI = db.makeLoadingAppDAO();
+            ComputationDAI compDAI = db.makeComputationDAO();
+            DaoBase dao = new DaoBase(db,"test");
+            Connection c = db.getConnection())
+        {
+            KeyGenerator keyGen = db.getKeyGenerator();
+            DbKey appKey = laDAI.lookupAppId("compproc_regtest");
+            var comp = compDAI.getComputationByName("regtest_inc-precip-hourly");
+            TimeSeriesIdentifier tsIdInput = db.makeTsId("TESTSITE1.Precip-Cum.Inst.1Hour.0.test");
+            DbKey inputKey = tsDAI.createTimeSeries(tsIdInput);
+
+            // make sure there's a comp depends entry for the above.
+            dao.doModify("insert into cp_comp_depends(ts_id, computation_id) values (?,?)",  tsIdInput.getKey(), comp.getKey());
+
+            dao.doModify("insert into cp_comp_tasklist(record_num, loading_application_id, site_datatype_id, value, date_time_loaded, start_date_time, flags, delete_flag, quality_code, unit_id) "
+                       + "values (?,?,?,?,?,?,?,?,?,?)",keyGen.getKey("cp_comp_tasklist", c), appKey, inputKey, null ,new Date(), new Date(),0, "Y", null, null);
+
+            var data = assertDoesNotThrow(() -> tsDAI.getNewData(appKey, 200, 0));
+            assertFalse(data.isEmpty());
+            db.releaseNewData(data, tsDAI, 250);
         }
     }
 }
