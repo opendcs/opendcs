@@ -73,13 +73,38 @@ describe("dayOfYear / formatAbsolute / parseAbsolute", () => {
 });
 
 describe("datetime-local conversions", () => {
-  it("round-trips through input value (UTC)", () => {
+  it("defaults to UTC when the zone is omitted", () => {
     const d = new Date(Date.UTC(2026, 4, 28, 18, 8, 0));
     expect(dateToInputValue(d)).toBe("2026-05-28T18:08");
     expect(inputValueToDate("2026-05-28T18:08")?.getTime()).toBe(d.getTime());
   });
 
+  it.each([
+    {
+      zone: "utc",
+      date: new Date(Date.UTC(2026, 0, 15, 23, 8)),
+      expected: "2026-01-15T23:08",
+    },
+    { zone: "local", date: new Date(2026, 0, 15, 23, 8), expected: "2026-01-15T23:08" },
+    { zone: "local", date: new Date(2026, 6, 15, 23, 8), expected: "2026-07-15T23:08" },
+  ] as const)("round-trips $zone time $expected", ({ zone, date, expected }) => {
+    expect(dateToInputValue(date, zone)).toBe(expected);
+    expect(inputValueToDate(expected, zone)).toEqual(date);
+  });
+
+  it("parses local time with seconds", () => {
+    expect(inputValueToDate("2026-07-15T23:08:30", "local")).toEqual(
+      new Date(2026, 6, 15, 23, 8, 30),
+    );
+  });
+
+  it("formats an invalid date as an empty input", () => {
+    expect(dateToInputValue(new Date(NaN))).toBe("");
+  });
+
   it("rejects blank/invalid input", () => {
+    expect(inputValueToDate("", "local")).toBeNull();
+    expect(inputValueToDate("not-a-date", "local")).toBeNull();
     expect(inputValueToDate("")).toBeNull();
     expect(inputValueToDate("not-a-date")).toBeNull();
   });

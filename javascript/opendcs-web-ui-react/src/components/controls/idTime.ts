@@ -69,26 +69,24 @@ export const parseAbsolute = (s: string | undefined | null): Date | null => {
   return Number.isNaN(d.getTime()) ? null : d;
 };
 
-/** Converts a Date to the value of an <input type="datetime-local"> (UTC-based). */
-export const dateToInputValue = (d: Date): string =>
-  `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}` +
-  `T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+// HTML datetime-local input conversions
 
-/** Parses a datetime-local input value as UTC into a Date (null when blank/invalid). */
-export const inputValueToDate = (v: string | undefined | null): Date | null => {
-  if (!v) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(v.trim());
-  if (!m) return null;
-  const [, y, mo, da, hh, mm, ss] = m;
-  const d = new Date(
-    Date.UTC(
-      Number(y),
-      Number(mo) - 1,
-      Number(da),
-      Number(hh),
-      Number(mm),
-      Number(ss ?? 0),
-    ),
+export const dateToInputValue = (d: Date, zone: "utc" | "local" = "utc"): string => {
+  if (Number.isNaN(d.getTime())) return "";
+  if (zone === "utc") return d.toISOString().slice(0, 16); // YYYY-MM-DDTHH:mm
+
+  return (
+    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` +
+    `T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
   );
+};
+
+export const inputValueToDate = (
+  v: string | undefined | null,
+  zone: "utc" | "local" = "utc",
+): Date | null => {
+  const value = v?.trim();
+  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(value)) return null;
+  const d = new Date(zone === "utc" ? value + "Z" : value);
   return Number.isNaN(d.getTime()) ? null : d;
 };
