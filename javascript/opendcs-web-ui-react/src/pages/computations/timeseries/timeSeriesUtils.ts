@@ -4,7 +4,6 @@ export type DisplaySeries = {
   id: string;
   name: string;
   units: string;
-  color: string;
   readings: Map<number, ApiTimeSeriesValue>;
 };
 
@@ -37,7 +36,6 @@ export function toDisplaySeries(
       id: `${tsid?.key ?? tsid?.uniqueString}-${index}`,
       name: tsid?.uniqueString || fallbackName(index),
       units: units ?? tsid?.storageUnits ?? "",
-      color: `hsl(${210 + index * 137.5} 72% 45%)`,
       readings,
     };
   });

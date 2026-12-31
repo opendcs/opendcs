@@ -50,7 +50,6 @@ export function TimeSeriesTable({
             </th>
             {series.map((s) => (
               <th key={s.id} className="text-break" style={{ minWidth: "9rem" }}>
-                <span style={{ color: s.color }}>● </span>
                 {s.name} {s.units && "(" + s.units + ")"}
               </th>
             ))}
